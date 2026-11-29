@@ -70,7 +70,8 @@ public class GeminiTripPlanner {
                 "homestays", homestays.stream().map(stay -> Map.of(
                     "slug", stay.slug(),
                     "title", stay.title(),
-                    "region", stay.region(),
+                    "city", stay.city(),
+                    "neighborhood", stay.neighborhood(),
                     "priceFromUsd", stay.priceFromUsd(),
                     "maxGuests", stay.maxGuests(),
                     "summary", stay.summary()

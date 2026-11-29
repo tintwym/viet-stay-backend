@@ -30,14 +30,25 @@ record Tour(
 record Homestay(
     String slug,
     LocalizedString title,
-    LocalizedString region,
+    LocalizedString city,
+    LocalizedString neighborhood,
     LocalizedString summary,
     int nightsHint,
     int priceFromUsd,
     int maxGuests,
+    int bedrooms,
+    int beds,
+    int bathrooms,
+    String propertyType,
+    double lat,
+    double lng,
     String image,
     LocalizedString imageAlt,
+    List<String> photos,
+    double rating,
+    int reviewCount,
     List<LocalizedString> amenities,
+    List<String> tags,
     LocalizedString hostNotes
 ) {}
 

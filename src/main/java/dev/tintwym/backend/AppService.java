@@ -52,7 +52,37 @@ public class AppService {
     }
 
     public List<Homestay> homestays() {
-        return homestays;
+        return searchHomestays(null, null, null, null, null, null);
+    }
+
+    public List<Homestay> searchHomestays(
+        @Nullable Integer guests,
+        @Nullable Integer minPrice,
+        @Nullable Integer maxPrice,
+        @Nullable String neighborhood,
+        @Nullable String tag,
+        @Nullable String q
+    ) {
+        String neighborhoodKey = neighborhood == null ? "" : neighborhood.trim().toLowerCase(Locale.ROOT);
+        String tagKey = tag == null ? "" : tag.trim().toLowerCase(Locale.ROOT);
+        String query = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
+
+        return homestays.stream()
+            .filter(stay -> guests == null || stay.maxGuests() >= guests)
+            .filter(stay -> minPrice == null || stay.priceFromUsd() >= minPrice)
+            .filter(stay -> maxPrice == null || stay.priceFromUsd() <= maxPrice)
+            .filter(stay -> neighborhoodKey.isBlank()
+                || stay.neighborhood().en().toLowerCase(Locale.ROOT).contains(neighborhoodKey)
+                || stay.neighborhood().my().toLowerCase(Locale.ROOT).contains(neighborhoodKey))
+            .filter(stay -> tagKey.isBlank()
+                || stay.tags().stream().anyMatch(value -> value.equalsIgnoreCase(tagKey)))
+            .filter(stay -> query.isBlank()
+                || stay.title().en().toLowerCase(Locale.ROOT).contains(query)
+                || stay.title().my().toLowerCase(Locale.ROOT).contains(query)
+                || stay.summary().en().toLowerCase(Locale.ROOT).contains(query)
+                || stay.neighborhood().en().toLowerCase(Locale.ROOT).contains(query)
+                || stay.propertyType().toLowerCase(Locale.ROOT).contains(query))
+            .toList();
     }
 
     public @Nullable Tour getTour(String slug) {
@@ -111,15 +141,21 @@ public class AppService {
 
         Tour primaryTour;
         Homestay primaryStay;
-        if (interests.contains("heritage") || interests.contains("food") || interests.contains("beach")) {
+        if (interests.contains("heritage") || interests.contains("food")) {
             primaryTour = Objects.requireNonNull(getTour("hoi-an-hue-heritage"));
-            primaryStay = Objects.requireNonNull(getHomestay("hoi-an-courtyard-home"));
-        } else if (interests.contains("nature") || interests.contains("family") || interests.isEmpty()) {
+            primaryStay = Objects.requireNonNull(getHomestay("hai-chau-courtyard-flat"));
+        } else if (interests.contains("beach")) {
+            primaryTour = Objects.requireNonNull(getTour("hoi-an-hue-heritage"));
+            primaryStay = Objects.requireNonNull(getHomestay("my-khe-beach-loft"));
+        } else if (interests.contains("family")) {
             primaryTour = Objects.requireNonNull(getTour("ha-long-sapa-loop"));
-            primaryStay = Objects.requireNonNull(getHomestay("ta-van-ridge-house"));
+            primaryStay = Objects.requireNonNull(getHomestay("my-an-family-villa"));
+        } else if (interests.contains("nature") || interests.isEmpty()) {
+            primaryTour = Objects.requireNonNull(getTour("ha-long-sapa-loop"));
+            primaryStay = Objects.requireNonNull(getHomestay("son-tra-garden-house"));
         } else {
             primaryTour = Objects.requireNonNull(getTour("mekong-delta-slow"));
-            primaryStay = Objects.requireNonNull(getHomestay("ben-tre-river-garden"));
+            primaryStay = Objects.requireNonNull(getHomestay("han-river-balcony-apt"));
         }
 
         List<TripPlanDay> days = new ArrayList<>();

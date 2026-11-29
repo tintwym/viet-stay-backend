@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -40,8 +41,15 @@ public class ApiController {
     }
 
     @GetMapping("/homestays")
-    public List<Homestay> homestays() {
-        return appService.homestays();
+    public List<Homestay> homestays(
+        @RequestParam(required = false) Integer guests,
+        @RequestParam(required = false) Integer minPrice,
+        @RequestParam(required = false) Integer maxPrice,
+        @RequestParam(required = false) String neighborhood,
+        @RequestParam(required = false) String tag,
+        @RequestParam(required = false) String q
+    ) {
+        return appService.searchHomestays(guests, minPrice, maxPrice, neighborhood, tag, q);
     }
 
     @GetMapping("/homestays/{slug}")

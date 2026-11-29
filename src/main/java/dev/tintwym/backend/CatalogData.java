@@ -97,61 +97,178 @@ final class CatalogData {
     }
 
     static List<Homestay> homestays() {
+        LocalizedString daNang = new LocalizedString("Da Nang", "ဒါနန်း");
         return List.of(
             new Homestay(
-                "ta-van-ridge-house",
-                new LocalizedString("Ta Van ridge house", "တာဗန် တောင်စောင်းအိမ်"),
-                new LocalizedString("Sapa", "ဆာပါ"),
-                new LocalizedString("Timber rooms overlooking terraces, hearth dinners, and village paths from the door.", "လယ်ကွင်းမြင်ကွင်းပါ သစ်သားအခန်းများ၊ မီးဖိုညစာနှင့် ရွာလမ်းများ။"),
-                2,
-                48,
-                6,
-                "/images/sapa.jpg",
-                new LocalizedString("Rice terraces near Sapa village homestays", "ဆာပါရွာနေအိမ်အနီး စပါးလယ်ကွင်းများ"),
+                "my-khe-beach-loft",
+                new LocalizedString("My Khe beach loft", "မိုင်ခေ ကမ်းခြေ loft"),
+                daNang,
+                new LocalizedString("My Khe", "မိုင်ခေ"),
+                new LocalizedString("Bright loft two minutes from the sand — sunrise walks and cafe mornings.", "သဲကမ်းမှ မိနစ်နှစ်မိနစ် — နေထွက်လမ်းလျှောက်နှင့် ကော်ဖီနံနက်များ။"),
+                2, 62, 3, 1, 2, 1, "apartment",
+                16.0598, 108.2475,
+                "/images/stays/my-khe-1.jpg",
+                new LocalizedString("Bright beach loft living space near My Khe", "မိုင်ခေအနီး ကမ်းခြေ loft နေထိုင်ခန်း"),
+                List.of("/images/stays/my-khe-1.jpg", "/images/stays/my-khe-2.jpg", "/images/stays/my-khe-3.jpg"),
+                4.88, 42,
                 List.of(
-                    new LocalizedString("Shared family kitchen", "မျှဝေမိသားစု မီးဖိုချောင်"),
-                    new LocalizedString("Hot shower", "ရေနွေးရေချိုး"),
-                    new LocalizedString("Mountain view porch", "တောင်မြင်ကွင်း မျက်နှာစာ"),
-                    new LocalizedString("Guided village walk add-on", "ရွာလမ်းလျှောက် ထပ်ဆောင်း")
+                    new LocalizedString("Air conditioning", "လေအေးပေးစက်"),
+                    new LocalizedString("Fast Wi‑Fi", "အင်တာနက်မြန်"),
+                    new LocalizedString("Beach towels", "ကမ်းခြေပုဝါများ"),
+                    new LocalizedString("Self check-in", "ကိုယ်တိုင် check-in")
                 ),
-                new LocalizedString("Hosts Mai & Dũng cook with garden herbs. Tell us if you need an earlier breakfast before trekking.", "အိမ်ရှင် Mai နှင့် Dũng သည် ဥယျာဉ်ဟင်းရွက်ဖြင့် ချက်သည်။ တောင်တက်မတိုင်မီ နံနက်စာစောစောလိုလျှင် ပြောပါ။")
+                List.of("beach", "wifi", "ac"),
+                new LocalizedString("Host Linh leaves fresh fruit and a city map. Quiet after 10pm.", "အိမ်ရှင် Linh က သစ်သီးလတ်ဆတ်နှင့် မြို့မြေပုံ ထားပေးသည်။ ည ၁၀ နောက် တိတ်ဆိတ်။")
             ),
             new Homestay(
-                "hoi-an-courtyard-home",
-                new LocalizedString("Hoi An courtyard home", "ဟွိုင်အန် အတွင်းပိုင်းအိမ်"),
-                new LocalizedString("Hoi An", "ဟွိုင်အန်"),
-                new LocalizedString("Quiet courtyard two lanes from the lantern streets — bikes, tea, and a late quiet return.", "မီးပုံးလမ်းမှ လမ်းနှစ်လမ်းအကွာ အေးငြိမ်းသော အတွင်းခြံ — စက်ဘီး၊ လက်ဖက်ရည်။"),
-                3,
-                55,
-                4,
-                "/images/hoi-an-house.jpg",
-                new LocalizedString("Traditional wooden old house interior in Hoi An", "ဟွိုင်အန်ရှိ ရိုးရာသစ်သားအိမ် အတွင်းပိုင်း"),
+                "hai-chau-courtyard-flat",
+                new LocalizedString("Hai Chau courtyard flat", "ဟိုင်းချောင် အတွင်းခြံတိုက်ခန်း"),
+                daNang,
+                new LocalizedString("Hai Chau", "ဟိုင်းချောင်"),
+                new LocalizedString("City-center flat with a leafy courtyard — walk to markets and river cafes.", "မြို့လယ်တိုက်ခန်း၊ စိမ်းလန်းသော အတွင်းခြံ — ဈေးနှင့် မြစ်ကော်ဖီသို့ လမ်းလျှောက်နိုင်။"),
+                2, 48, 4, 2, 2, 1, "apartment",
+                16.0678, 108.2208,
+                "/images/stays/hai-chau-1.jpg",
+                new LocalizedString("City courtyard apartment with warm interiors", "နွေးထွေးသော မြို့လယ် အတွင်းခြံတိုက်ခန်း"),
+                List.of("/images/stays/hai-chau-1.jpg", "/images/stays/hai-chau-2.jpg", "/images/stays/hai-chau-3.jpg"),
+                4.76, 31,
                 List.of(
-                    new LocalizedString("Private courtyard", "ကိုယ်ပိုင် အတွင်းခြံ"),
-                    new LocalizedString("Two bikes included", "စက်ဘီး ၂ စီး ပါ"),
-                    new LocalizedString("Air-conditioned rooms", "လေအေးပေးအခန်းများ"),
-                    new LocalizedString("Airport pickup (paid)", "လေဆိပ်ခေါ်ယူ (အခကြေးငွေ)")
+                    new LocalizedString("Air conditioning", "လေအေးပေးစက်"),
+                    new LocalizedString("Fast Wi‑Fi", "အင်တာနက်မြန်"),
+                    new LocalizedString("Washer", "အဝတ်လျှော်စက်"),
+                    new LocalizedString("Full kitchen", "မီးဖိုချောင်ပြည့်")
                 ),
-                new LocalizedString("Lan and her mother keep a soft quiet after 10pm. Perfect if you want the old town without hotel noise.", "ည ၁၀ နာရီနောက်ပိုင်း တိတ်ဆိတ်စွာ ထားသည်။ ဟိုတယ်ဆူညံမှုမလိုသူများအတွက် သင့်တော်သည်။")
+                List.of("city-center", "wifi", "ac", "family"),
+                new LocalizedString("Hosts An & Hoa can suggest the best bun cha ca nearby.", "အိမ်ရှင် An နှင့် Hoa က အနီးအနား bun cha ca အကောင်းဆုံးကို ညွှန်ပေးနိုင်သည်။")
             ),
             new Homestay(
-                "ben-tre-river-garden",
-                new LocalizedString("Ben Tre river garden", "ဘန်ထရေး မြစ်ကမ်းဥယျာဉ်"),
-                new LocalizedString("Mekong Delta", "မဲခေါင်မြစ်ဝ"),
-                new LocalizedString("Hammocks under coconut palms, canal swimming for the brave, and fruit-breakfast mornings.", "အုန်းပင်အောက် ဟမ်းမော့၊ တူးမြောင်းရေကူးနှင့် သစ်သီးနံနက်စာ။"),
-                1,
-                36,
-                8,
-                "/images/mekong.jpg",
-                new LocalizedString("Lush green Mekong Delta waterways", "စိမ်းလန်းသော မဲခေါင်မြစ်ဝ ရေလမ်းများ"),
+                "son-tra-garden-house",
+                new LocalizedString("Son Tra garden house", "ဆွန်ထရာ ဥယျာဉ်အိမ်"),
+                daNang,
+                new LocalizedString("Son Tra", "ဆွန်ထရာ"),
+                new LocalizedString("Quiet hillside house near the peninsula trails — birdsong and sea breeze.", "ကျွန်းဆွယ်လမ်းများအနီး တောင်စောင်းအိမ် — ငှက်သံနှင့် ပင်လယ်လေ။"),
+                3, 78, 6, 3, 4, 2, "house",
+                16.1162, 108.2784,
+                "/images/stays/son-tra-1.jpg",
+                new LocalizedString("Hillside garden house with outdoor seating", "ပြင်ပထိုင်ခုံပါ တောင်စောင်း ဥယျာဉ်အိမ်"),
+                List.of("/images/stays/son-tra-1.jpg", "/images/stays/son-tra-2.jpg", "/images/stays/son-tra-3.jpg"),
+                4.91, 27,
                 List.of(
-                    new LocalizedString("Riverfront hammocks", "မြစ်ကမ်း ဟမ်းမော့"),
-                    new LocalizedString("Home-cooked meals", "အိမ်ချက်အစားစာ"),
-                    new LocalizedString("Kayak for guests", "ဧည့်သည်အတွက် ကယပ်"),
-                    new LocalizedString("Fan rooms + mosquito nets", "ပန်ကာအခန်း + ခြင်ထောင်")
+                    new LocalizedString("Private garden", "ကိုယ်ပိုင်ဥယျာဉ်"),
+                    new LocalizedString("Air conditioning", "လေအေးပေးစက်"),
+                    new LocalizedString("Parking", "ကားရပ်နား"),
+                    new LocalizedString("Fast Wi‑Fi", "အင်တာနက်မြန်")
                 ),
-                new LocalizedString("Uncle Minh can arrange a dawn sampan if you want the floating market without a big group.", "ရေပေါ်ဈေးကို အုပ်စုကြီးမပါဘဲ သွားချင်လျှင် အန်ကယ် Minh က မိုးသောက်လှေ စီစဉ်ပေးနိုင်သည်။")
+                List.of("nature", "family", "wifi", "ac"),
+                new LocalizedString("Perfect if you want Son Tra mornings without downtown noise.", "ဆွန်ထရာနံနက်များကို မြို့ဆူညံမှုမပါဘဲ ခံစားချင်သူများအတွက်။")
+            ),
+            new Homestay(
+                "airport-transit-studio",
+                new LocalizedString("Airport transit studio", "လေဆိပ် အသွားအပြန် studio"),
+                daNang,
+                new LocalizedString("Hoa Vang", "ဟွာဗန်း"),
+                new LocalizedString("Compact studio near Da Nang airport — ideal for late arrivals and early flights.", "ဒါနန်းလေဆိပ်အနီး studio ကျစ်လစ် — ညဉ့်နက်ရောက်/နံနက်စောထွက်အတွက် သင့်တော်။"),
+                1, 35, 2, 1, 1, 1, "apartment",
+                16.0439, 108.1990,
+                "/images/stays/airport-1.jpg",
+                new LocalizedString("Compact modern studio for airport transit nights", "လေဆိပ်အသွားအပြန်အတွက် ကျစ်လစ်ခေတ်မီ studio"),
+                List.of("/images/stays/airport-1.jpg", "/images/stays/airport-2.jpg", "/images/stays/non-nuoc-3.jpg"),
+                4.62, 58,
+                List.of(
+                    new LocalizedString("Air conditioning", "လေအေးပေးစက်"),
+                    new LocalizedString("Fast Wi‑Fi", "အင်တာနက်မြန်"),
+                    new LocalizedString("Airport pickup (paid)", "လေဆိပ်ခေါ်ယူ (အခကြေးငွေ)"),
+                    new LocalizedString("Self check-in", "ကိုယ်တိုင် check-in")
+                ),
+                List.of("near-airport", "wifi", "ac"),
+                new LocalizedString("Host Minh can arrange a 10-minute airport transfer on request.", "အိမ်ရှင် Minh က လေဆိပ်ခရီး ၁၀ မိနစ်ကို တောင်းဆိုပါက စီစဉ်ပေးနိုင်သည်။")
+            ),
+            new Homestay(
+                "han-river-balcony-apt",
+                new LocalizedString("Han River balcony apt", "ဟန်မြစ် လသာဆောင်တိုက်ခန်း"),
+                daNang,
+                new LocalizedString("Hai Chau", "ဟိုင်းချောင်"),
+                new LocalizedString("River-view balcony for dragon bridge nights and evening promenades.", "နဂါးတံတားညများနှင့် ညနေလမ်းလျှောက်အတွက် မြစ်မြင်ကွင်း လသာဆောင်။"),
+                2, 70, 3, 1, 2, 1, "apartment",
+                16.0712, 108.2249,
+                "/images/stays/han-river-1.jpg",
+                new LocalizedString("River-view apartment with balcony seating", "လသာဆောင်ပါ မြစ်မြင်ကွင်းတိုက်ခန်း"),
+                List.of("/images/stays/han-river-1.jpg", "/images/stays/han-river-2.jpg", "/images/stays/han-river-3.jpg"),
+                4.84, 39,
+                List.of(
+                    new LocalizedString("River view", "မြစ်မြင်ကွင်း"),
+                    new LocalizedString("Air conditioning", "လေအေးပေးစက်"),
+                    new LocalizedString("Fast Wi‑Fi", "အင်တာနက်မြန်"),
+                    new LocalizedString("Elevator", "ဓာတ်လှေကား")
+                ),
+                List.of("city-center", "wifi", "ac"),
+                new LocalizedString("Ask for the rooftop cafe tip — sunset over the bridge is worth it.", "အမိုးပေါ်ကော်ဖီကို မေးပါ — တံတားပေါ်နေဝင်ချိန် တန်သည်။")
+            ),
+            new Homestay(
+                "my-an-family-villa",
+                new LocalizedString("My An family villa", "မိုင်အန် မိသားစုဗီလာ"),
+                daNang,
+                new LocalizedString("My An", "မိုင်အန်"),
+                new LocalizedString("Spacious villa for families — pool days and short walk to My An Beach.", "မိသားစုအတွက် ကျယ်ဝန်းဗီလာ — ရေကူးကန်နှင့် မိုင်အန်ကမ်းခြေသို့ လမ်းတို။"),
+                3, 145, 8, 4, 5, 3, "house",
+                16.0475, 108.2458,
+                "/images/stays/my-an-1.jpg",
+                new LocalizedString("Family villa with pool and garden lounge", "ရေကူးကန်နှင့် ဥယျာဉ်ပါ မိသားစုဗီလာ"),
+                List.of("/images/stays/my-an-1.jpg", "/images/stays/my-an-2.jpg", "/images/stays/my-an-3.jpg"),
+                4.93, 21,
+                List.of(
+                    new LocalizedString("Private pool", "ကိုယ်ပိုင်ရေကူးကန်"),
+                    new LocalizedString("Air conditioning", "လေအေးပေးစက်"),
+                    new LocalizedString("Fast Wi‑Fi", "အင်တာနက်မြန်"),
+                    new LocalizedString("Parking", "ကားရပ်နား"),
+                    new LocalizedString("Full kitchen", "မီးဖိုချောင်ပြည့်")
+                ),
+                List.of("beach", "family", "wifi", "ac"),
+                new LocalizedString("Host family stocks kids’ beach gear and a high chair on request.", "ကလေးကမ်းခြေပစ္စည်းနှင့် ကလေးထိုင်ခုံကို တောင်းဆိုပါက ပေးသည်။")
+            ),
+            new Homestay(
+                "an-thuong-cafe-room",
+                new LocalizedString("An Thuong cafe room", "အန်သူောင် ကော်ဖီရပ်အခန်း"),
+                daNang,
+                new LocalizedString("My Khe", "မိုင်ခေ"),
+                new LocalizedString("Private room above a neighborhood cafe street — walk everywhere.", "ရပ်ကွက်ကော်ဖီလမ်းပေါ် ကိုယ်ပိုင်အခန်း — နေရာတိုင်း လမ်းလျှောက်နိုင်။"),
+                1, 28, 2, 1, 1, 1, "room",
+                16.0541, 108.2442,
+                "/images/stays/an-thuong-1.jpg",
+                new LocalizedString("Cozy private room above An Thuong cafe streets", "အန်သူောင်ကော်ဖီလမ်းပေါ် သက်တောင့်သက်သာ အခန်း"),
+                List.of("/images/stays/an-thuong-1.jpg", "/images/stays/an-thuong-2.jpg", "/images/stays/my-khe-2.jpg"),
+                4.55, 74,
+                List.of(
+                    new LocalizedString("Air conditioning", "လေအေးပေးစက်"),
+                    new LocalizedString("Fast Wi‑Fi", "အင်တာနက်မြန်"),
+                    new LocalizedString("Shared kitchen", "မျှဝေမီးဖိုချောင်"),
+                    new LocalizedString("Cafe downstairs", "အောက်ထပ်ကော်ဖီဆိုင်")
+                ),
+                List.of("beach", "wifi", "ac"),
+                new LocalizedString("Great for solo travelers who want An Thuong energy without a hotel.", "ဟိုတယ်မလိုဘဲ အန်သူောင် လှုပ်ရှားမှုလိုသော တစ်ဦးတည်းခရီးသည်များအတွက်။")
+            ),
+            new Homestay(
+                "non-nuoc-stone-studio",
+                new LocalizedString("Non Nuoc stone studio", "နွန်နွော့ ကျောက်တောင် studio"),
+                daNang,
+                new LocalizedString("Ngu Hanh Son", "ငူဟန်ဆွန်"),
+                new LocalizedString("Calm studio near Marble Mountains — day trips to Hoi An made easy.", "ကျောက်တောင်များအနီး အေးဆေး studio — ဟွိုင်အန်နေ့ခရီး လွယ်ကူ။"),
+                2, 44, 3, 1, 2, 1, "apartment",
+                15.9991, 108.2635,
+                "/images/stays/non-nuoc-1.jpg",
+                new LocalizedString("Calm studio near Marble Mountains", "ကျောက်တောင်များအနီး အေးဆေး studio"),
+                List.of("/images/stays/non-nuoc-1.jpg", "/images/stays/non-nuoc-2.jpg", "/images/stays/non-nuoc-3.jpg"),
+                4.71, 19,
+                List.of(
+                    new LocalizedString("Air conditioning", "လေအေးပေးစက်"),
+                    new LocalizedString("Fast Wi‑Fi", "အင်တာနက်မြန်"),
+                    new LocalizedString("Scooter rental tip", "စကူတာငှား အကြံပြု"),
+                    new LocalizedString("Workspace desk", "အလုပ်စားပွဲ")
+                ),
+                List.of("nature", "wifi", "ac"),
+                new LocalizedString("Host Trang shares the quieter trail up Marble Mountains.", "အိမ်ရှင် Trang က Marble Mountains တက်လမ်းငြိမ်ကို မျှဝေသည်။")
             )
         );
     }
+
 }
