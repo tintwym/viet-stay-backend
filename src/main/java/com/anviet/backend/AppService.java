@@ -1,0 +1,241 @@
+package com.anviet.backend;
+
+import org.springframework.lang.Nullable;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import org.springframework.stereotype.Service;
+
+@Service
+public class AppService {
+    private static final String DEFAULT_ADMIN_OR_ERROR = "";
+
+    private final List<Tour> tours = CatalogData.tours();
+    private final List<Homestay> homestays = CatalogData.homestays();
+    private final List<BookingInquiry> bookings = new CopyOnWriteArrayList<>();
+    private final List<TripPlanResponse> tripPlans = new CopyOnWriteArrayList<>();
+
+    public HealthResponse health() {
+        return new HealthResponse(
+            true,
+            "an-viet-api",
+            tours.size(),
+            homestays.size(),
+            bookings.size(),
+            tripPlans.size(),
+            hasOpenAiKey(),
+            false
+        );
+    }
+
+    public List<Tour> tours() {
+        return tours;
+    }
+
+    public List<Homestay> homestays() {
+        return homestays;
+    }
+
+    public @Nullable Tour getTour(String slug) {
+        return tours.stream().filter(item -> item.slug().equals(slug)).findFirst().orElse(null);
+    }
+
+    public @Nullable Homestay getHomestay(String slug) {
+        return homestays.stream().filter(item -> item.slug().equals(slug)).findFirst().orElse(null);
+    }
+
+    public List<BookingTarget> bookingTargets() {
+        List<BookingTarget> targets = new ArrayList<>();
+        tours.forEach(tour -> targets.add(new BookingTarget("tour:" + tour.slug(), "tour", tour.title())));
+        homestays.forEach(stay -> targets.add(new BookingTarget("homestay:" + stay.slug(), "homestay", stay.title())));
+        return targets;
+    }
+
+    public BookingInquiry createBooking(BookingRequest request) {
+        validateDateRange(request.checkIn(), request.checkOut());
+        if (!List.of("tour", "homestay", "both").contains(request.interest())) {
+            throw new ApiException(400, "Invalid booking interest");
+        }
+        BookingInquiry inquiry = new BookingInquiry(
+            "bk_" + Instant.now().toEpochMilli(),
+            request.name().trim(),
+            request.email().trim(),
+            trimToNull(request.phone()),
+            request.interest(),
+            trimToNull(request.selection()),
+            request.checkIn(),
+            request.checkOut(),
+            request.guests(),
+            trimToNull(request.message()),
+            Instant.now().toString()
+        );
+        bookings.add(0, inquiry);
+        return inquiry;
+    }
+
+    public TripPlanResponse createTripPlan(TripPlanRequest request) {
+        validateDateRange(request.checkIn(), request.checkOut());
+        int nights = Math.max(1, (int) ChronoUnit.DAYS.between(LocalDate.parse(request.checkIn()), LocalDate.parse(request.checkOut())));
+        int daysWanted = Math.min(5, Math.max(2, nights));
+        int budget = request.budgetUsd() != null ? request.budgetUsd() : 900;
+        Set<String> interests = request.interests().stream().filter(Objects::nonNull).map(value -> value.toLowerCase(Locale.ROOT)).collect(java.util.stream.Collectors.toSet());
+
+        Tour primaryTour;
+        Homestay primaryStay;
+        if (interests.contains("heritage") || interests.contains("food") || interests.contains("beach")) {
+            primaryTour = Objects.requireNonNull(getTour("hoi-an-hue-heritage"));
+            primaryStay = Objects.requireNonNull(getHomestay("hoi-an-courtyard-home"));
+        } else if (interests.contains("nature") || interests.contains("family") || interests.isEmpty()) {
+            primaryTour = Objects.requireNonNull(getTour("ha-long-sapa-loop"));
+            primaryStay = Objects.requireNonNull(getHomestay("ta-van-ridge-house"));
+        } else {
+            primaryTour = Objects.requireNonNull(getTour("mekong-delta-slow"));
+            primaryStay = Objects.requireNonNull(getHomestay("ben-tre-river-garden"));
+        }
+
+        List<TripPlanDay> days = new ArrayList<>();
+        for (int i = 0; i < daysWanted; i++) {
+            int dayNumber = i + 1;
+            boolean useTour = dayNumber == 1 || dayNumber == daysWanted;
+            LocalizedString title = useTour
+                ? new LocalizedString(primaryTour.title().en() + " — day " + dayNumber, primaryTour.title().my() + " — နေ့ " + dayNumber)
+                : new LocalizedString(primaryStay.title().en() + " rest day", primaryStay.title().my() + " အနားယူနေ့");
+            List<ItineraryBlock> blocks = List.of(
+                new ItineraryBlock(
+                    "morning",
+                    new LocalizedString(useTour ? "Guided morning start" : "Homestay breakfast", useTour ? "လမ်းညွှန်နံနက်" : "နေအိမ်နံနက်စာ"),
+                    new LocalizedString(
+                        useTour ? firstTourDetail(primaryTour, true) : "Slow morning with the host family.",
+                        useTour ? firstTourDetail(primaryTour, false) : "အိမ်ရှင်မိသားစုနှင့် ဖြည်းဖြည်းနံနက်။"
+                    )
+                ),
+                new ItineraryBlock(
+                    "afternoon",
+                    new LocalizedString(useTour ? "Main activity" : "Local walk / rest", useTour ? "အဓိက လှုပ်ရှားမှု" : "ဒေသလမ်းလျှောက် / အနားယူ"),
+                    useTour ? primaryTour.summary() : primaryStay.summary()
+                ),
+                new ItineraryBlock(
+                    "evening",
+                    new LocalizedString("Dinner & settle", "ညစာနှင့် တည်းခို"),
+                    new LocalizedString(
+                        "For " + request.guests() + " guest(s). Pace kept easy for your interests: " + String.join(", ", request.interests()) + ".",
+                        "ဧည့်သည် " + request.guests() + " ဦးအတွက်။ စိတ်ဝင်စားမှု: " + String.join(", ", request.interests()) + "။"
+                    )
+                )
+            );
+            days.add(new TripPlanDay(dayNumber, title, blocks, useTour ? primaryTour.slug() : null, primaryStay.slug()));
+        }
+
+        int estimatedUsd = Math.min(budget, (int) Math.round(primaryTour.priceFromUsd() * request.guests() * 0.35 + primaryStay.priceFromUsd() * nights));
+        TripPlanResponse response = new TripPlanResponse(
+            "plan_sample_" + Instant.now().toEpochMilli(),
+            new LocalizedString(
+                "A " + daysWanted + "-day Vietnam sketch mixing " + primaryTour.title().en() + " with " + primaryStay.title().en() + ".",
+                daysWanted + " ရက် ဗီယက်နမ်အစီအစဉ် - " + primaryTour.title().my() + " နှင့် " + primaryStay.title().my() + "။"
+            ),
+            days,
+            estimatedUsd,
+            new LocalizedString(
+                "Sample itinerary generated from the local catalog. Live OpenAI planning can be wired later.",
+                "local catalog ကိုအခြေခံထားသော နမူနာအစီအစဉ်ဖြစ်သည်။ OpenAI integration ကို နောက်မှချိတ်နိုင်သည်။"
+            ),
+            "sample",
+            Instant.now().toString()
+        );
+        tripPlans.add(0, response);
+        return response;
+    }
+
+    public String login(String password) {
+        String adminPassword = adminPassword();
+        if (adminPassword.isBlank()) {
+            throw new ApiException(503, "Admin password is not configured");
+        }
+        if (!adminPassword.equals(password)) {
+            throw new ApiException(401, "Invalid password");
+        }
+        return adminToken();
+    }
+
+    public void requireAdmin(String authorizationHeader) {
+        String token = authorizationHeader != null && authorizationHeader.startsWith("Bearer ")
+            ? authorizationHeader.substring(7)
+            : "";
+        if (token.isBlank() || !MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8), adminToken().getBytes(StandardCharsets.UTF_8))) {
+            throw new ApiException(401, "Unauthorized");
+        }
+    }
+
+    public List<BookingInquiry> bookings() {
+        return bookings.stream().sorted(Comparator.comparing(BookingInquiry::createdAt).reversed()).toList();
+    }
+
+    public List<TripPlanResponse> tripPlans() {
+        return tripPlans.stream().sorted(Comparator.comparing(TripPlanResponse::createdAt).reversed()).toList();
+    }
+
+    private String adminPassword() {
+        return System.getProperty("ADMIN_PASSWORD", DEFAULT_ADMIN_OR_ERROR).trim();
+    }
+
+    private String adminToken() {
+        String adminPassword = adminPassword();
+        if (adminPassword.isBlank()) {
+            return "";
+        }
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(adminPassword.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            return HexFormat.of().formatHex(mac.doFinal("anviet-admin-session".getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception exception) {
+            throw new IllegalStateException("Could not create admin token", exception);
+        }
+    }
+
+    private boolean hasOpenAiKey() {
+        return !System.getProperty("OPENAI_API_KEY", "").isBlank();
+    }
+
+    private void validateDateRange(String checkIn, String checkOut) {
+        try {
+            LocalDate start = LocalDate.parse(checkIn);
+            LocalDate end = LocalDate.parse(checkOut);
+            if (!end.isAfter(start)) {
+                throw new ApiException(400, "checkOut must be after checkIn");
+            }
+        } catch (ApiException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new ApiException(400, "Invalid dates");
+        }
+    }
+
+
+    private String firstTourDetail(Tour tour, boolean english) {
+        if (tour.itinerary().isEmpty() || tour.itinerary().get(0).blocks().isEmpty()) {
+            return english ? "Start with the main sights of the route." : "လမ်းကြောင်း၏ အဓိကနေရာများမှ စတင်ပါ။";
+        }
+        LocalizedString detail = tour.itinerary().get(0).blocks().get(0).detail();
+        return english ? detail.en() : detail.my();
+    }
+
+    private String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+}

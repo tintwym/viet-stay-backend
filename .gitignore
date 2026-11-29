@@ -1,6 +1,42 @@
+HELP.md
+.target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+
+### VS Code ###
+.vscode/
+
+### macOS ###
+.DS_Store
+
+### logs/build ###
+/target/
+*.log
+
+### env ###
 .env
-node_modules
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example

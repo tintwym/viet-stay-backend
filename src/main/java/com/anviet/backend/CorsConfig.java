@@ -1,0 +1,34 @@
+package com.anviet.backend;
+
+import java.util.Arrays;
+import java.util.List;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+@Configuration
+public class CorsConfig {
+
+    @Bean
+    WebMvcConfigurer corsConfigurer() {
+        String configured = System.getProperty(
+            "CORS_ORIGIN",
+            "http://localhost:3847,http://127.0.0.1:3847,http://localhost:3848,http://127.0.0.1:3848"
+        );
+        List<String> origins = Arrays.stream(configured.split(","))
+            .map(String::trim)
+            .filter(value -> !value.isEmpty())
+            .toList();
+
+        return new WebMvcConfigurer() {
+            @Override
+            public void addCorsMappings(CorsRegistry registry) {
+                registry.addMapping("/api/**")
+                    .allowedOrigins(origins.toArray(String[]::new))
+                    .allowedMethods("GET", "POST", "OPTIONS")
+                    .allowedHeaders("*");
+            }
+        };
+    }
+}
