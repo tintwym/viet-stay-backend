@@ -1,4 +1,4 @@
-package com.anviet.backend;
+package dev.tintwym.backend;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -46,13 +46,13 @@ public class GeminiTripPlanner {
                     "suggestedTourSlug": string,
                     "suggestedHomestaySlug": string
                   }],
-                  "estimatedUsd": number,
-                  "disclaimer": {"en": string, "my": string}
+                  "estimatedUsd": number
                 }
                 Rules:
                 - Use only slugs from the catalog.
                 - Keep day count close to trip nights, between 2 and 6.
                 - Write all localized fields in English and Burmese.
+                - Do not include setup notes, API keys, sample/fallback wording, or developer disclaimers.
                 - Return raw JSON only.
                 """;
 
@@ -110,7 +110,7 @@ public class GeminiTripPlanner {
                 payload.summary(),
                 payload.days(),
                 Math.max(0, payload.estimatedUsd()),
-                payload.disclaimer(),
+                new LocalizedString("", ""),
                 "gemini",
                 Instant.now().toString()
             );
@@ -123,7 +123,6 @@ public class GeminiTripPlanner {
     private record GeminiPlanPayload(
         LocalizedString summary,
         List<TripPlanDay> days,
-        int estimatedUsd,
-        LocalizedString disclaimer
+        int estimatedUsd
     ) {}
 }

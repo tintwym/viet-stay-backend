@@ -1,4 +1,4 @@
-package com.anviet.backend;
+package dev.tintwym.backend;
 
 public class ApiException extends RuntimeException {
     private final int status;

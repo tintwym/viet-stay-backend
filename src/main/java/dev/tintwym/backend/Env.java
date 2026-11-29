@@ -1,4 +1,4 @@
-package com.anviet.backend;
+package dev.tintwym.backend;
 
 final class Env {
     private Env() {}

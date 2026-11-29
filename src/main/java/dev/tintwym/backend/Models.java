@@ -1,4 +1,4 @@
-package com.anviet.backend;
+package dev.tintwym.backend;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Max;

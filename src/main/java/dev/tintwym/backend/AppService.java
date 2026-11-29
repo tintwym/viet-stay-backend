@@ -1,4 +1,4 @@
-package com.anviet.backend;
+package dev.tintwym.backend;
 
 import org.springframework.lang.Nullable;
 import java.nio.charset.StandardCharsets;
@@ -164,10 +164,7 @@ public class AppService {
             ),
             days,
             estimatedUsd,
-            new LocalizedString(
-                "Sample itinerary generated from the local catalog. Add a Gemini key for live AI planning.",
-                "local catalog ကိုအခြေခံထားသော နမူနာအစီအစဉ်ဖြစ်သည်။ Live AI planning အတွက် Gemini key ထည့်ပါ။"
-            ),
+            new LocalizedString("", ""),
             "sample",
             Instant.now().toString()
         ));
@@ -238,7 +235,7 @@ public class AppService {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(adminPassword.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            return HexFormat.of().formatHex(mac.doFinal("anviet-admin-session".getBytes(StandardCharsets.UTF_8)));
+            return HexFormat.of().formatHex(mac.doFinal("tintwym-admin-session".getBytes(StandardCharsets.UTF_8)));
         } catch (Exception exception) {
             throw new IllegalStateException("Could not create admin token", exception);
         }

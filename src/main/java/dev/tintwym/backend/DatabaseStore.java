@@ -1,4 +1,4 @@
-package com.anviet.backend;
+package dev.tintwym.backend;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;

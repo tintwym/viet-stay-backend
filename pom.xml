@@ -9,11 +9,11 @@
 		<relativePath/>
 	</parent>
 
-	<groupId>com.anviet</groupId>
+	<groupId>dev.tintwym</groupId>
 	<artifactId>backend</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<name>backend</name>
-	<description>An Viet Spring Boot API</description>
+	<description>An Việt Spring Boot API</description>
 
 	<properties>
 		<java.version>21</java.version>
