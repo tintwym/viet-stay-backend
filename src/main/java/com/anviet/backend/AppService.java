@@ -26,6 +26,13 @@ public class AppService {
     private final List<Homestay> homestays = CatalogData.homestays();
     private final List<BookingInquiry> bookings = new CopyOnWriteArrayList<>();
     private final List<TripPlanResponse> tripPlans = new CopyOnWriteArrayList<>();
+    private final DatabaseStore databaseStore;
+    private final GeminiTripPlanner geminiTripPlanner;
+
+    public AppService(DatabaseStore databaseStore, GeminiTripPlanner geminiTripPlanner) {
+        this.databaseStore = databaseStore;
+        this.geminiTripPlanner = geminiTripPlanner;
+    }
 
     public HealthResponse health() {
         return new HealthResponse(
@@ -33,10 +40,10 @@ public class AppService {
             "an-viet-api",
             tours.size(),
             homestays.size(),
-            bookings.size(),
-            tripPlans.size(),
-            hasOpenAiKey(),
-            false
+            databaseStore.isReady() ? databaseStore.countBookings() : bookings.size(),
+            databaseStore.isReady() ? databaseStore.countTripPlans() : tripPlans.size(),
+            hasAiKey(),
+            databaseStore.isReady()
         );
     }
 
@@ -82,11 +89,21 @@ public class AppService {
             Instant.now().toString()
         );
         bookings.add(0, inquiry);
+        databaseStore.saveBooking(inquiry);
         return inquiry;
     }
 
     public TripPlanResponse createTripPlan(TripPlanRequest request) {
         validateDateRange(request.checkIn(), request.checkOut());
+
+        TripPlanResponse aiPlan = geminiTripPlanner.generate(request, tours, homestays);
+        if (aiPlan != null) {
+            TripPlanResponse sanitizedAiPlan = sanitizePlan(aiPlan);
+            tripPlans.add(0, sanitizedAiPlan);
+            databaseStore.saveTripPlan(sanitizedAiPlan);
+            return sanitizedAiPlan;
+        }
+
         int nights = Math.max(1, (int) ChronoUnit.DAYS.between(LocalDate.parse(request.checkIn()), LocalDate.parse(request.checkOut())));
         int daysWanted = Math.min(5, Math.max(2, nights));
         int budget = request.budgetUsd() != null ? request.budgetUsd() : 900;
@@ -110,7 +127,7 @@ public class AppService {
             int dayNumber = i + 1;
             boolean useTour = dayNumber == 1 || dayNumber == daysWanted;
             LocalizedString title = useTour
-                ? new LocalizedString(primaryTour.title().en() + " — day " + dayNumber, primaryTour.title().my() + " — နေ့ " + dayNumber)
+                ? new LocalizedString(primaryTour.title().en() + " - day " + dayNumber, primaryTour.title().my() + " - နေ့ " + dayNumber)
                 : new LocalizedString(primaryStay.title().en() + " rest day", primaryStay.title().my() + " အနားယူနေ့");
             List<ItineraryBlock> blocks = List.of(
                 new ItineraryBlock(
@@ -139,7 +156,7 @@ public class AppService {
         }
 
         int estimatedUsd = Math.min(budget, (int) Math.round(primaryTour.priceFromUsd() * request.guests() * 0.35 + primaryStay.priceFromUsd() * nights));
-        TripPlanResponse response = new TripPlanResponse(
+        TripPlanResponse response = sanitizePlan(new TripPlanResponse(
             "plan_sample_" + Instant.now().toEpochMilli(),
             new LocalizedString(
                 "A " + daysWanted + "-day Vietnam sketch mixing " + primaryTour.title().en() + " with " + primaryStay.title().en() + ".",
@@ -148,13 +165,14 @@ public class AppService {
             days,
             estimatedUsd,
             new LocalizedString(
-                "Sample itinerary generated from the local catalog. Live OpenAI planning can be wired later.",
-                "local catalog ကိုအခြေခံထားသော နမူနာအစီအစဉ်ဖြစ်သည်။ OpenAI integration ကို နောက်မှချိတ်နိုင်သည်။"
+                "Sample itinerary generated from the local catalog. Add a Gemini key for live AI planning.",
+                "local catalog ကိုအခြေခံထားသော နမူနာအစီအစဉ်ဖြစ်သည်။ Live AI planning အတွက် Gemini key ထည့်ပါ။"
             ),
             "sample",
             Instant.now().toString()
-        );
+        ));
         tripPlans.add(0, response);
+        databaseStore.saveTripPlan(response);
         return response;
     }
 
@@ -179,15 +197,37 @@ public class AppService {
     }
 
     public List<BookingInquiry> bookings() {
-        return bookings.stream().sorted(Comparator.comparing(BookingInquiry::createdAt).reversed()).toList();
+        List<BookingInquiry> stored = databaseStore.listBookings();
+        return stored.isEmpty() ? bookings.stream().sorted(Comparator.comparing(BookingInquiry::createdAt).reversed()).toList() : stored;
     }
 
     public List<TripPlanResponse> tripPlans() {
-        return tripPlans.stream().sorted(Comparator.comparing(TripPlanResponse::createdAt).reversed()).toList();
+        List<TripPlanResponse> stored = databaseStore.listTripPlans();
+        return stored.isEmpty() ? tripPlans.stream().sorted(Comparator.comparing(TripPlanResponse::createdAt).reversed()).toList() : stored;
+    }
+
+
+    private TripPlanResponse sanitizePlan(TripPlanResponse plan) {
+        List<TripPlanDay> sanitizedDays = plan.days().stream().map(day -> new TripPlanDay(
+            day.day(),
+            day.title(),
+            day.blocks(),
+            getTour(day.suggestedTourSlug()) != null ? day.suggestedTourSlug() : null,
+            getHomestay(day.suggestedHomestaySlug()) != null ? day.suggestedHomestaySlug() : null
+        )).toList();
+        return new TripPlanResponse(
+            plan.id(),
+            plan.summary(),
+            sanitizedDays,
+            plan.estimatedUsd(),
+            plan.disclaimer(),
+            plan.source(),
+            plan.createdAt()
+        );
     }
 
     private String adminPassword() {
-        return System.getProperty("ADMIN_PASSWORD", DEFAULT_ADMIN_OR_ERROR).trim();
+        return Env.get("ADMIN_PASSWORD", DEFAULT_ADMIN_OR_ERROR).trim();
     }
 
     private String adminToken() {
@@ -204,8 +244,8 @@ public class AppService {
         }
     }
 
-    private boolean hasOpenAiKey() {
-        return !System.getProperty("OPENAI_API_KEY", "").isBlank();
+    private boolean hasAiKey() {
+        return !Env.get("GEMINI_API_KEY").isBlank();
     }
 
     private void validateDateRange(String checkIn, String checkOut) {
@@ -221,7 +261,6 @@ public class AppService {
             throw new ApiException(400, "Invalid dates");
         }
     }
-
 
     private String firstTourDetail(Tour tour, boolean english) {
         if (tour.itinerary().isEmpty() || tour.itinerary().get(0).blocks().isEmpty()) {

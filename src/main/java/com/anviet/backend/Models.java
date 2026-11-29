@@ -104,7 +104,7 @@ record HealthResponse(
     int homestays,
     int bookings,
     int tripPlans,
-    boolean openai,
+    boolean aiConfigured,
     boolean database
 ) {}
 

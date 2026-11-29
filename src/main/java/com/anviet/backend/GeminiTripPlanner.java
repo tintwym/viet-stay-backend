@@ -1,0 +1,129 @@
+package com.anviet.backend;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import org.springframework.stereotype.Component;
+
+@Component
+public class GeminiTripPlanner {
+    private final ObjectMapper objectMapper;
+    private final HttpClient httpClient = HttpClient.newHttpClient();
+
+    public GeminiTripPlanner(ObjectMapper objectMapper) {
+        this.objectMapper = objectMapper;
+    }
+
+    public TripPlanResponse generate(TripPlanRequest request, List<Tour> tours, List<Homestay> homestays) {
+        String apiKey = Env.get("GEMINI_API_KEY").trim();
+        if (apiKey.isBlank()) {
+            return null;
+        }
+
+        try {
+            long nights = Math.max(1, ChronoUnit.DAYS.between(LocalDate.parse(request.checkIn()), LocalDate.parse(request.checkOut())));
+            String instruction = """
+                You are An Viet trip planner for Vietnam tours and family homestays.
+                Return ONLY valid JSON with this exact shape:
+                {
+                  "summary": {"en": string, "my": string},
+                  "days": [{
+                    "day": number,
+                    "title": {"en": string, "my": string},
+                    "blocks": [{
+                      "part": "morning"|"afternoon"|"evening",
+                      "title": {"en": string, "my": string},
+                      "detail": {"en": string, "my": string}
+                    }],
+                    "suggestedTourSlug": string,
+                    "suggestedHomestaySlug": string
+                  }],
+                  "estimatedUsd": number,
+                  "disclaimer": {"en": string, "my": string}
+                }
+                Rules:
+                - Use only slugs from the catalog.
+                - Keep day count close to trip nights, between 2 and 6.
+                - Write all localized fields in English and Burmese.
+                - Return raw JSON only.
+                """;
+
+            String userPayload = objectMapper.writeValueAsString(Map.of(
+                "request", request,
+                "nights", nights,
+                "tours", tours.stream().map(tour -> Map.of(
+                    "slug", tour.slug(),
+                    "title", tour.title(),
+                    "region", tour.region(),
+                    "days", tour.days(),
+                    "priceFromUsd", tour.priceFromUsd(),
+                    "summary", tour.summary()
+                )).toList(),
+                "homestays", homestays.stream().map(stay -> Map.of(
+                    "slug", stay.slug(),
+                    "title", stay.title(),
+                    "region", stay.region(),
+                    "priceFromUsd", stay.priceFromUsd(),
+                    "maxGuests", stay.maxGuests(),
+                    "summary", stay.summary()
+                )).toList()
+            ));
+
+            String requestBody = objectMapper.writeValueAsString(Map.of(
+                "systemInstruction", Map.of("parts", List.of(Map.of("text", instruction))),
+                "contents", List.of(Map.of("parts", List.of(Map.of("text", userPayload)))),
+                "generationConfig", Map.of(
+                    "temperature", 0.4,
+                    "responseMimeType", "application/json"
+                )
+            ));
+
+            String model = Env.get("GEMINI_MODEL", "gemini-2.5-flash");
+            HttpRequest httpRequest = HttpRequest.newBuilder()
+                .uri(URI.create("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + apiKey))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(requestBody))
+                .build();
+
+            HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() >= 400) {
+                throw new IllegalStateException("Gemini error (" + response.statusCode() + "): " + response.body());
+            }
+
+            JsonNode root = objectMapper.readTree(response.body());
+            String content = root.path("candidates").path(0).path("content").path("parts").path(0).path("text").asText();
+            if (content == null || content.isBlank()) {
+                throw new IllegalStateException("Gemini returned empty content");
+            }
+
+            GeminiPlanPayload payload = objectMapper.readValue(content, GeminiPlanPayload.class);
+            return new TripPlanResponse(
+                "plan_gemini_" + Instant.now().toEpochMilli(),
+                payload.summary(),
+                payload.days(),
+                Math.max(0, payload.estimatedUsd()),
+                payload.disclaimer(),
+                "gemini",
+                Instant.now().toString()
+            );
+        } catch (Exception exception) {
+            System.err.println("[gemini] planner failed, using sample fallback: " + exception.getMessage());
+            return null;
+        }
+    }
+
+    private record GeminiPlanPayload(
+        LocalizedString summary,
+        List<TripPlanDay> days,
+        int estimatedUsd,
+        LocalizedString disclaimer
+    ) {}
+}

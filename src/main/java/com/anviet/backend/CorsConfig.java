@@ -12,7 +12,7 @@ public class CorsConfig {
 
     @Bean
     WebMvcConfigurer corsConfigurer() {
-        String configured = System.getProperty(
+        String configured = Env.get(
             "CORS_ORIGIN",
             "http://localhost:3847,http://127.0.0.1:3847,http://localhost:3848,http://127.0.0.1:3848"
         );

@@ -30,6 +30,23 @@ Admin-only:
 
 ## Notes
 
-- This Spring Boot rewrite keeps the current frontend/admin API contract.
-- Trip planning currently returns a deterministic catalog-based sample itinerary.
-- `OPENAI_API_KEY` is kept in `.env` for future integration, but not wired yet in this version.
+- Tours and homestays stay as mock catalog data in code.
+- Bookings and trip plans are persisted to Postgres/Neon when `DATABASE_URL` is set.
+- `GEMINI_API_KEY` is kept in `.env` for future integration, but the current planner still returns catalog-based sample itineraries.
+
+
+## Render
+
+Recommended Render settings:
+
+- Build command: `./mvnw clean package -DskipTests`
+- Start command: `java -jar target/backend-0.0.1-SNAPSHOT.jar`
+
+Set these environment variables in Render:
+
+- `PORT`
+- `CORS_ORIGIN`
+- `ADMIN_PASSWORD`
+- `GEMINI_API_KEY` (optional)
+- `GEMINI_MODEL` (optional)
+- `DATABASE_URL`
