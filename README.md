@@ -39,8 +39,8 @@ Admin-only:
 
 Recommended Render settings:
 
-- Build command: `./mvnw clean package -DskipTests`
-- Start command: `java -jar target/backend-0.0.1-SNAPSHOT.jar`
+- Runtime: `Docker`
+- Dockerfile: `backend/Dockerfile` if deploying from the project root, or `Dockerfile` if deploying the backend repo directly
 
 Set these environment variables in Render:
 
@@ -50,3 +50,6 @@ Set these environment variables in Render:
 - `GEMINI_API_KEY` (optional)
 - `GEMINI_MODEL` (optional)
 - `DATABASE_URL`
+
+
+Use `render.yaml` for repeatable setup when deploying the backend repo.
