@@ -14,7 +14,7 @@ public class CorsConfig {
     WebMvcConfigurer corsConfigurer() {
         String configured = Env.get(
             "CORS_ORIGIN",
-            "http://localhost:3847,http://127.0.0.1:3847,http://localhost:3848,http://127.0.0.1:3848"
+            "http://localhost:3847,http://127.0.0.1:3847,http://localhost:3848,http://127.0.0.1:3848,http://localhost:8081,http://127.0.0.1:8081"
         );
         List<String> origins = Arrays.stream(configured.split(","))
             .map(String::trim)
@@ -26,7 +26,7 @@ public class CorsConfig {
             public void addCorsMappings(CorsRegistry registry) {
                 registry.addMapping("/api/**")
                     .allowedOrigins(origins.toArray(String[]::new))
-                    .allowedMethods("GET", "POST", "PATCH", "OPTIONS")
+                    .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                     .allowedHeaders("*");
             }
         };

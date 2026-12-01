@@ -4,10 +4,12 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -81,8 +83,12 @@ public class ApiController {
     }
 
     @PostMapping("/bookings")
-    public Map<String, Object> createBooking(@Valid @RequestBody BookingRequest request, HttpServletRequest http) {
-        BookingInquiry inquiry = appService.createBooking(request, clientKey(http));
+    public Map<String, Object> createBooking(
+        @Valid @RequestBody BookingRequest request,
+        HttpServletRequest http,
+        @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        BookingInquiry inquiry = appService.createBooking(request, clientKey(http), authorization);
         return Map.of(
             "ok", true,
             "inquiry", Map.of("id", inquiry.id(), "createdAt", inquiry.createdAt())
@@ -95,10 +101,76 @@ public class ApiController {
         return appService.createTripPlan(request);
     }
 
+    @PostMapping("/auth/register")
+    public GuestAuthResponse register(@Valid @RequestBody GuestRegisterRequest request, HttpServletRequest http) {
+        appService.checkLoginRate(clientKey(http));
+        return appService.accounts().register(request);
+    }
+
+    @PostMapping("/auth/login")
+    public GuestAuthResponse guestLogin(@Valid @RequestBody GuestLoginRequest request, HttpServletRequest http) {
+        appService.checkLoginRate(clientKey(http));
+        return appService.accounts().login(request);
+    }
+
+    @PostMapping("/auth/logout")
+    public Map<String, Boolean> guestLogout(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        appService.accounts().logout(authorization);
+        return Map.of("ok", true);
+    }
+
+    @GetMapping("/auth/me")
+    public GuestProfile me(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        return appService.accounts().profile(user);
+    }
+
+    @GetMapping("/me/bookings")
+    public List<BookingInquiry> myBookings(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        return appService.bookingsForUser(user.id());
+    }
+
+    @GetMapping("/me/ledger")
+    public List<PointLedgerEntry> myLedger(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        return appService.accounts().ledgerFor(user.id());
+    }
+
+    @GetMapping("/me/redemptions")
+    public List<Redemption> myRedemptions(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        return appService.accounts().listRedemptionsForUser(user.id());
+    }
+
+    @PostMapping("/me/redeem")
+    public Redemption redeem(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @Valid @RequestBody RedeemRequestBody body
+    ) {
+        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        return appService.accounts().requestRedeem(user, body);
+    }
+
+    @GetMapping("/me/saved")
+    public List<SavedItem> mySaved(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        return appService.accounts().getSaved(user.id());
+    }
+
+    @PutMapping("/me/saved")
+    public List<SavedItem> putSaved(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @Valid @RequestBody SavedItemsRequest body
+    ) {
+        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        return appService.accounts().putSaved(user.id(), body.items());
+    }
+
     @PostMapping("/admin/login")
     public AdminLoginResponse adminLogin(@Valid @RequestBody AdminLoginRequest request, HttpServletRequest http) {
         appService.checkLoginRate(clientKey(http));
-        return new AdminLoginResponse(true, appService.login(request.password()));
+        return appService.login(request.email(), request.password());
     }
 
     @GetMapping("/admin/bookings")
@@ -129,9 +201,127 @@ public class ApiController {
         return appService.notifyChannels();
     }
 
+    @GetMapping("/admin/guests")
+    public List<GuestProfile> adminGuests(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        appService.requireAdmin(authorization);
+        return appService.accounts().listGuests();
+    }
+
+    @PostMapping("/admin/guests/{id}/points")
+    public GuestProfile adjustGuestPoints(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody PointsAdjustRequest request
+    ) {
+        appService.requireAdmin(authorization);
+        appService.accounts().adjustPoints(id, request.delta(), request.reason());
+        GuestUserRecord user = appService.accounts().findUserById(id);
+        if (user == null) throw new ApiException(404, "Guest not found");
+        return appService.accounts().profile(user);
+    }
+
+    @GetMapping("/admin/redemptions")
+    public List<Redemption> adminRedemptions(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        appService.requireAdmin(authorization);
+        return appService.accounts().listRedemptions();
+    }
+
+    @PatchMapping("/admin/redemptions/{id}")
+    public Redemption updateRedemption(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody RedemptionStatusRequest request
+    ) {
+        appService.requireAdmin(authorization);
+        return appService.accounts().updateRedemption(id, request.status(), request.discountUsd());
+    }
+
+    @GetMapping("/admin/calendar-blocks")
+    public List<CalendarBlock> adminCalendarBlocks(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @RequestParam(required = false) String slug
+    ) {
+        appService.requireAdmin(authorization);
+        return appService.listCalendarBlocks(slug);
+    }
+
+    @PostMapping("/admin/calendar-blocks")
+    public CalendarBlock createCalendarBlock(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @Valid @RequestBody CalendarBlockRequest request
+    ) {
+        appService.requireAdmin(authorization);
+        return appService.createCalendarBlock(request);
+    }
+
+    @DeleteMapping("/admin/calendar-blocks/{id}")
+    public Map<String, Boolean> deleteCalendarBlock(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id
+    ) {
+        appService.requireAdmin(authorization);
+        appService.deleteCalendarBlock(id);
+        return Map.of("ok", true);
+    }
+
+    @GetMapping("/admin/users")
+    public List<AdminUserPublic> adminUsers(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        appService.requireAdmin(authorization);
+        return appService.accounts().listAdminUsers();
+    }
+
+    @PostMapping("/admin/users")
+    public AdminUserPublic createAdminUser(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @Valid @RequestBody AdminUserCreateRequest request
+    ) {
+        appService.requireAdmin(authorization);
+        return appService.accounts().createAdminUser(request);
+    }
+
+    @PutMapping("/admin/catalog/tours/{slug}")
+    public Tour upsertTour(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String slug,
+        @Valid @RequestBody Tour tour
+    ) {
+        appService.requireAdmin(authorization);
+        if (!slug.equals(tour.slug())) throw new ApiException(400, "Slug mismatch");
+        return appService.upsertTour(tour);
+    }
+
+    @DeleteMapping("/admin/catalog/tours/{slug}")
+    public Map<String, Boolean> deleteTour(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String slug
+    ) {
+        appService.requireAdmin(authorization);
+        appService.deleteTour(slug);
+        return Map.of("ok", true);
+    }
+
+    @PutMapping("/admin/catalog/homestays/{slug}")
+    public Homestay upsertHomestay(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String slug,
+        @Valid @RequestBody Homestay stay
+    ) {
+        appService.requireAdmin(authorization);
+        if (!slug.equals(stay.slug())) throw new ApiException(400, "Slug mismatch");
+        return appService.upsertHomestay(stay);
+    }
+
+    @DeleteMapping("/admin/catalog/homestays/{slug}")
+    public Map<String, Boolean> deleteHomestay(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String slug
+    ) {
+        appService.requireAdmin(authorization);
+        appService.deleteHomestay(slug);
+        return Map.of("ok", true);
+    }
+
     private static String clientKey(HttpServletRequest http) {
-        // Only trust X-Forwarded-For behind a reverse proxy (set TRUST_PROXY=true on Render).
-        // Clients can otherwise spoof the header to bypass rate limits.
         if ("true".equalsIgnoreCase(Env.get("TRUST_PROXY", "false"))) {
             String forwarded = http.getHeader("X-Forwarded-For");
             if (forwarded != null && !forwarded.isBlank()) {

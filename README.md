@@ -45,12 +45,14 @@ Recommended Render settings:
 Set these environment variables in Render:
 
 - `PORT`
-- `CORS_ORIGIN`
+- `CORS_ORIGIN` (guest + admin + Expo web + production frontends)
 - `ADMIN_PASSWORD`
+- `POINTS_PER_CONFIRMED` / `POINTS_PER_USD` (loyalty defaults 100 / 10)
 - `GEMINI_API_KEY` (optional)
 - `GEMINI_MODEL` (optional)
 - `TRUST_PROXY` (optional; set `true` behind Render so rate limits use `X-Forwarded-For`)
 - `DATABASE_URL`
+- Optional alerts: `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`, and/or `RESEND_API_KEY` + `NOTIFY_EMAIL_FROM` + `NOTIFY_EMAIL_TO`
 
 
 Use `render.yaml` for repeatable setup when deploying the backend repo.

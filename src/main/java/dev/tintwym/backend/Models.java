@@ -65,7 +65,8 @@ record BookingRequest(
     @NotBlank String checkOut,
     @NotNull @Min(1) @Max(20) Integer guests,
     @Size(max = 2000) String message,
-    String website
+    String website,
+    String redemptionId
 ) {}
 
 record BookingInquiry(
@@ -81,7 +82,11 @@ record BookingInquiry(
     String message,
     String createdAt,
     String status,
-    String updatedAt
+    String updatedAt,
+    String userId,
+    Integer pointsAwarded,
+    String redemptionId,
+    Integer discountUsd
 ) {
     static final List<String> STATUSES = List.of("new", "replied", "confirmed", "closed");
 
@@ -90,7 +95,24 @@ record BookingInquiry(
     }
 
     BookingInquiry withStatus(String nextStatus, String at) {
-        return new BookingInquiry(id, name, email, phone, interest, selection, checkIn, checkOut, guests, message, createdAt, nextStatus, at);
+        return new BookingInquiry(
+            id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
+            createdAt, nextStatus, at, userId, pointsAwarded, redemptionId, discountUsd
+        );
+    }
+
+    BookingInquiry withPointsAwarded(int points) {
+        return new BookingInquiry(
+            id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
+            createdAt, status, updatedAt, userId, points, redemptionId, discountUsd
+        );
+    }
+
+    BookingInquiry withUserId(String nextUserId) {
+        return new BookingInquiry(
+            id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
+            createdAt, status, updatedAt, nextUserId, pointsAwarded, redemptionId, discountUsd
+        );
     }
 }
 
@@ -141,6 +163,112 @@ record HealthResponse(
     boolean database
 ) {}
 
-record AdminLoginRequest(@NotBlank String password) {}
+record AdminLoginRequest(String email, @NotBlank String password) {}
 
-record AdminLoginResponse(boolean ok, String token) {}
+record AdminLoginResponse(boolean ok, String token, String role, String email) {}
+
+record GuestRegisterRequest(
+    @NotBlank @Size(max = 120) String name,
+    @NotBlank @Email String email,
+    @NotBlank @Size(min = 8, max = 128) String password
+) {}
+
+record GuestLoginRequest(
+    @NotBlank @Email String email,
+    @NotBlank String password
+) {}
+
+record GuestAuthResponse(boolean ok, String token, GuestProfile user) {}
+
+record GuestProfile(
+    String id,
+    String name,
+    String email,
+    boolean emailVerified,
+    int pointsBalance,
+    String createdAt
+) {}
+
+/** Internal persisted guest user (password hash never returned to clients). */
+record GuestUserRecord(
+    String id,
+    String name,
+    String email,
+    String passwordHash,
+    String salt,
+    boolean emailVerified,
+    String createdAt
+) {}
+
+record AdminUserRecord(
+    String id,
+    String email,
+    String passwordHash,
+    String salt,
+    String role,
+    String createdAt
+) {}
+
+record PointLedgerEntry(
+    String id,
+    String userId,
+    int delta,
+    String reason,
+    String bookingId,
+    String createdAt
+) {}
+
+record RedeemRequestBody(
+    @NotNull @Min(50) @Max(100000) Integer points,
+    @Size(max = 500) String note
+) {}
+
+record Redemption(
+    String id,
+    String userId,
+    int points,
+    Integer discountUsd,
+    String status,
+    String note,
+    String bookingId,
+    String createdAt,
+    String updatedAt
+) {
+    static final List<String> STATUSES = List.of("pending", "approved", "rejected", "applied");
+}
+
+record RedemptionStatusRequest(@NotBlank String status, Integer discountUsd) {}
+
+record PointsAdjustRequest(@NotNull Integer delta, @Size(max = 500) String reason) {}
+
+record SavedItemsRequest(List<SavedItem> items) {}
+
+record SavedItem(String kind, String slug) {}
+
+record CalendarBlock(
+    String id,
+    String slug,
+    String start,
+    String end,
+    String reason,
+    String createdAt
+) {}
+
+record CalendarBlockRequest(
+    @NotBlank String slug,
+    @NotBlank String start,
+    @NotBlank String end,
+    @Size(max = 500) String reason
+) {}
+
+record AdminUserPublic(String id, String email, String role, String createdAt) {}
+
+record AdminUserCreateRequest(
+    @NotBlank @Email String email,
+    @NotBlank @Size(min = 8, max = 128) String password,
+    @NotBlank String role
+) {}
+
+record CatalogTourUpsert(@NotNull Tour tour) {}
+
+record CatalogHomestayUpsert(@NotNull Homestay homestay) {}
