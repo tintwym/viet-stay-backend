@@ -49,6 +49,7 @@ Set these environment variables in Render:
 - `ADMIN_PASSWORD`
 - `GEMINI_API_KEY` (optional)
 - `GEMINI_MODEL` (optional)
+- `TRUST_PROXY` (optional; set `true` behind Render so rate limits use `X-Forwarded-For`)
 - `DATABASE_URL`
 
 

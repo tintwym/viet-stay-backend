@@ -1,6 +1,7 @@
 package dev.tintwym.backend;
 
 import java.util.List;
+import java.util.Map;
 
 final class CatalogData {
     private CatalogData() {}
@@ -271,4 +272,54 @@ final class CatalogData {
         );
     }
 
+    private static final Map<String, List<Review>> REVIEWS = Map.of(
+        "my-khe-beach-loft", List.of(
+            review("Thandar", "Myanmar", "2026-10", 5, "Two minutes to the beach, spotless, and Linh replied fast on Telegram.", "ကမ်းခြေနှင့် နှစ်မိနစ်သာ၊ အလွန်သန့်ရှင်းပြီး လင်းက Telegram မှာ မြန်မြန်ပြန်ဖြေပေးတယ်။"),
+            review("Daniel", "Australia", "2026-09", 5, "Sunrise walks every morning. Wi‑Fi was strong enough for video calls.", "နံနက်တိုင်း နေထွက်ချိန် လမ်းလျှောက်ဖြစ်တယ်။ Wi‑Fi က video call အတွက် လုံလောက်တယ်။"),
+            review("Mai", "Vietnam", "2026-08", 4, "Bright and comfy. Street can be busy on weekends.", "လင်းပြီး သက်တောင့်သက်သာရှိတယ်။ စနေ၊ တနင်္ဂနွေ လမ်းမှာ လူများတတ်တယ်။")
+        ),
+        "hai-chau-courtyard-flat", List.of(
+            review("Ko Zaw", "Myanmar", "2026-10", 5, "Walkable to Han market and the river. Kitchen had everything we needed.", "ဟန်ဈေးနှင့် မြစ်ကမ်းကို လမ်းလျှောက်သွားလို့ရတယ်။ မီးဖိုချောင်မှာ လိုသမျှ ရှိတယ်။"),
+            review("Sophie", "France", "2026-09", 5, "The courtyard is lovely in the evening. Hosts gave great food tips.", "ညနေဘက် အတွင်းခြံက လှတယ်။ အိမ်ရှင်တွေက အစားအသောက် အကြံကောင်းတွေ ပေးတယ်။"),
+            review("Kenji", "Japan", "2026-07", 4, "Great location, a little street noise in the morning.", "တည်နေရာကောင်းတယ်၊ မနက်ပိုင်း လမ်းသံ အနည်းငယ် ရှိတယ်။")
+        ),
+        "son-tra-garden-house", List.of(
+            review("Hnin", "Myanmar", "2026-10", 5, "Perfect for our family of six — quiet garden and cool mountain air.", "ခြောက်ယောက် မိသားစုအတွက် အကောင်းဆုံး — ဥယျာဉ်တိတ်ဆိတ်ပြီး တောင်လေ အေးတယ်။"),
+            review("Liam", "UK", "2026-08", 5, "We saw langurs on the Son Tra road. The house felt like a retreat.", "ဆွန်ထရာလမ်းမှာ မျောက်တွေ တွေ့ခဲ့တယ်။ အိမ်က အနားယူစခန်းလိုပဲ။"),
+            review("Hana", "Korea", "2026-06", 5, "Big kitchen, clean rooms, host arranged a driver for us.", "မီးဖိုချောင်ကျယ်၊ အခန်းသန့်၊ အိမ်ရှင်က ယာဉ်မောင်း စီစဉ်ပေးတယ်။")
+        ),
+        "airport-transit-studio", List.of(
+            review("Aung", "Myanmar", "2026-10", 5, "Ten minutes from the airport — ideal for our early flight.", "လေဆိပ်နှင့် ဆယ်မိနစ်သာ — မနက်စောလေယာဉ်အတွက် အဆင်ပြေဆုံး။"),
+            review("Priya", "India", "2026-09", 4, "Compact but very clean. Self check-in was easy at midnight.", "ကျဉ်းပေမယ့် အလွန်သန့်တယ်။ ညသန်းခေါင် ကိုယ်တိုင် check-in လွယ်တယ်။"),
+            review("Tom", "USA", "2026-07", 4, "Exactly what you need for one night between flights.", "လေယာဉ်ကြား တစ်ညအတွက် လိုအပ်တာ အတိအကျပဲ။")
+        ),
+        "han-river-balcony-apt", List.of(
+            review("May", "Myanmar", "2026-11", 5, "Watched the Dragon Bridge fire show from the balcony!", "ဝရံတာကနေ နဂါးတံတား မီးပြပွဲကို ကြည့်ခဲ့ရတယ်!"),
+            review("Lucas", "Germany", "2026-09", 5, "Modern, spotless, and the river view at night is stunning.", "ခေတ်မီ၊ အလွန်သန့်ပြီး ညဘက် မြစ်မြင်ကွင်းက လှတယ်။"),
+            review("Anna", "Poland", "2026-08", 4, "Great views. The elevator was slow at busy times.", "မြင်ကွင်းကောင်းတယ်။ လူများချိန် ဓာတ်လှေကား နှေးတယ်။")
+        ),
+        "my-an-family-villa", List.of(
+            review("Kyaw", "Myanmar", "2026-10", 5, "Three generations stayed together comfortably. Pool was a hit with the kids.", "မျိုးဆက်သုံးဆက် အတူ သက်တောင့်သက်သာ တည်းခဲ့တယ်။ ကလေးတွေ ရေကူးကန်ကို သဘောကျတယ်။"),
+            review("Emma", "Canada", "2026-08", 5, "Spacious, safe street, five minutes to the beach.", "ကျယ်ဝန်း၊ လမ်းလုံခြုံပြီး ကမ်းခြေနှင့် ငါးမိနစ်။"),
+            review("Wei", "Singapore", "2026-07", 5, "Host stocked breakfast for our first morning. Thoughtful touch.", "ပထမနေ့ မနက်စာအတွက် အိမ်ရှင်က ပြင်ဆင်ထားပေးတယ်။ စေတနာပါတယ်။")
+        ),
+        "an-thuong-cafe-room", List.of(
+            review("Su", "Myanmar", "2026-11", 5, "Budget-friendly and surrounded by cafes. Great for solo trips.", "ဈေးသက်သာပြီး ကော်ဖီဆိုင်တွေ ဝိုင်းနေတယ်။ တစ်ယောက်တည်းခရီးအတွက် ကောင်းတယ်။"),
+            review("Jake", "New Zealand", "2026-09", 4, "Lively area at night — bring earplugs if you sleep early.", "ညဘက် စည်ကားတယ် — စောစောအိပ်ရင် နားကြပ် ယူလာပါ။"),
+            review("Lina", "Thailand", "2026-08", 4, "Simple room, friendly host, close to My Khe.", "ရိုးရှင်းတဲ့အခန်း၊ ဖော်ရွေတဲ့ အိမ်ရှင်၊ မီခေနှင့် နီးတယ်။")
+        ),
+        "non-nuoc-stone-studio", List.of(
+            review("Nilar", "Myanmar", "2026-10", 5, "Quiet studio near Marble Mountains. The trail tip was gold.", "ကျောက်တောင်အနီး တိတ်ဆိတ်တဲ့ စတူဒီယို။ တောင်တက်လမ်း အကြံက အရမ်းကောင်းတယ်။"),
+            review("Marco", "Italy", "2026-08", 5, "Good desk for remote work and a calm beach nearby.", "အဝေးကနေ အလုပ်လုပ်ဖို့ စားပွဲကောင်းပြီး အနီးမှာ ကမ်းခြေ အေးဆေးတယ်။"),
+            review("Yuki", "Japan", "2026-06", 4, "Far from the center, but a scooter makes it easy.", "မြို့လယ်နှင့် ဝေးပေမယ့် စကူတာနဲ့ဆို လွယ်တယ်။")
+        )
+    );
+
+    static Map<String, List<Review>> reviews() {
+        return REVIEWS;
+    }
+
+    private static Review review(String name, String country, String date, int rating, String en, String my) {
+        return new Review(name, country, date, rating, new LocalizedString(en, my));
+    }
 }

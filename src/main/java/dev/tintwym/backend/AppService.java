@@ -11,9 +11,11 @@ import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ThreadLocalRandom;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.stereotype.Service;
@@ -28,10 +30,19 @@ public class AppService {
     private final List<TripPlanResponse> tripPlans = new CopyOnWriteArrayList<>();
     private final DatabaseStore databaseStore;
     private final GeminiTripPlanner geminiTripPlanner;
+    private final RateLimiter rateLimiter;
+    private final InquiryNotifier inquiryNotifier;
 
-    public AppService(DatabaseStore databaseStore, GeminiTripPlanner geminiTripPlanner) {
+    public AppService(
+        DatabaseStore databaseStore,
+        GeminiTripPlanner geminiTripPlanner,
+        RateLimiter rateLimiter,
+        InquiryNotifier inquiryNotifier
+    ) {
         this.databaseStore = databaseStore;
         this.geminiTripPlanner = geminiTripPlanner;
+        this.rateLimiter = rateLimiter;
+        this.inquiryNotifier = inquiryNotifier;
     }
 
     public HealthResponse health() {
@@ -52,7 +63,7 @@ public class AppService {
     }
 
     public List<Homestay> homestays() {
-        return searchHomestays(null, null, null, null, null, null);
+        return searchHomestays(null, null, null, null, null, null, null, null);
     }
 
     public List<Homestay> searchHomestays(
@@ -61,13 +72,23 @@ public class AppService {
         @Nullable Integer maxPrice,
         @Nullable String neighborhood,
         @Nullable String tag,
-        @Nullable String q
+        @Nullable String q,
+        @Nullable String checkIn,
+        @Nullable String checkOut
     ) {
         String neighborhoodKey = neighborhood == null ? "" : neighborhood.trim().toLowerCase(Locale.ROOT);
         String tagKey = tag == null ? "" : tag.trim().toLowerCase(Locale.ROOT);
         String query = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
+        Set<String> unavailable = new java.util.HashSet<>();
+        if (checkIn != null && checkOut != null && !checkIn.isBlank() && !checkOut.isBlank()) {
+            validateDateRange(checkIn, checkOut);
+            confirmedStayBookings().stream()
+                .filter(item -> overlaps(item.checkIn(), item.checkOut(), checkIn, checkOut))
+                .forEach(item -> unavailable.add(item.selection().substring("homestay:".length())));
+        }
 
         return homestays.stream()
+            .filter(stay -> !unavailable.contains(stay.slug()))
             .filter(stay -> guests == null || stay.maxGuests() >= guests)
             .filter(stay -> minPrice == null || stay.priceFromUsd() >= minPrice)
             .filter(stay -> maxPrice == null || stay.priceFromUsd() <= maxPrice)
@@ -100,27 +121,140 @@ public class AppService {
         return targets;
     }
 
-    public BookingInquiry createBooking(BookingRequest request) {
+    public BookingInquiry createBooking(BookingRequest request, String clientKey) {
         validateDateRange(request.checkIn(), request.checkOut());
         if (!List.of("tour", "homestay", "both").contains(request.interest())) {
             throw new ApiException(400, "Invalid booking interest");
         }
+        rateLimiter.check("booking:" + clientKey, 5, 10 * 60_000L);
+
+        String selection = trimToNull(request.selection());
+        if (selection != null && bookingTargets().stream().noneMatch(target -> target.value().equals(selection))) {
+            throw new ApiException(400, "Unknown selection");
+        }
+        if (selection != null && selection.startsWith("homestay:")) {
+            String slug = selection.substring("homestay:".length());
+            if (overlapsBooked(slug, request.checkIn(), request.checkOut())) {
+                throw new ApiException(409, "Those dates are already booked for this stay");
+            }
+        }
+
+        String now = Instant.now().toString();
+        String id = "bk_" + Instant.now().toEpochMilli() + "_" + Integer.toHexString(ThreadLocalRandom.current().nextInt(0x1000, 0xffff));
+        // Bots fill the hidden "website" field; answer like a success but keep nothing.
+        if (request.website() != null && !request.website().isBlank()) {
+            return new BookingInquiry(id, "", "", null, request.interest(), null, request.checkIn(), request.checkOut(), request.guests(), null, now, "new", now);
+        }
+
         BookingInquiry inquiry = new BookingInquiry(
-            "bk_" + Instant.now().toEpochMilli(),
+            id,
             request.name().trim(),
             request.email().trim(),
             trimToNull(request.phone()),
             request.interest(),
-            trimToNull(request.selection()),
+            selection,
             request.checkIn(),
             request.checkOut(),
             request.guests(),
             trimToNull(request.message()),
-            Instant.now().toString()
+            now,
+            "new",
+            now
         );
         bookings.add(0, inquiry);
-        databaseStore.saveBooking(inquiry);
+        if (databaseStore.isReady() && !databaseStore.saveBooking(inquiry)) {
+            bookings.removeIf(item -> item.id().equals(inquiry.id()));
+            throw new ApiException(503, "Could not save inquiry. Please try again.");
+        }
+        inquiryNotifier.notifyNewInquiry(inquiry, selectionLabel(selection));
         return inquiry;
+    }
+
+    public synchronized BookingInquiry updateBookingStatus(String id, String status) {
+        String next = status.trim().toLowerCase(Locale.ROOT);
+        if (!BookingInquiry.STATUSES.contains(next)) {
+            throw new ApiException(400, "Invalid status");
+        }
+        BookingInquiry current = databaseStore.isReady()
+            ? databaseStore.findBooking(id)
+            : bookings.stream().filter(item -> item.id().equals(id)).findFirst().orElse(null);
+        if (current == null) {
+            throw new ApiException(404, "Booking not found");
+        }
+        if ("confirmed".equals(next) && !"confirmed".equals(current.statusOrNew())
+            && current.selection() != null && current.selection().startsWith("homestay:")
+            && overlapsBooked(current.selection().substring("homestay:".length()), current.checkIn(), current.checkOut())) {
+            throw new ApiException(409, "Another confirmed booking already covers these dates");
+        }
+        BookingInquiry updated = current.withStatus(next, Instant.now().toString());
+        bookings.replaceAll(item -> item.id().equals(id) ? updated : item);
+        if (databaseStore.isReady() && !databaseStore.updateBooking(updated)) {
+            throw new ApiException(503, "Could not update booking. Please try again.");
+        }
+        return updated;
+    }
+
+    public Availability availability(String slug) {
+        if (getHomestay(slug) == null) {
+            throw new ApiException(404, "Homestay not found");
+        }
+        List<DateRange> booked = confirmedStayBookings().stream()
+            .filter(item -> ("homestay:" + slug).equals(item.selection()))
+            .map(item -> new DateRange(item.checkIn(), item.checkOut()))
+            .sorted(Comparator.comparing(DateRange::start))
+            .toList();
+        return new Availability(slug, booked);
+    }
+
+    public List<Review> reviews(String slug) {
+        if (getHomestay(slug) == null) {
+            throw new ApiException(404, "Homestay not found");
+        }
+        return CatalogData.reviews().getOrDefault(slug, List.of());
+    }
+
+    public void checkTripPlanRate(String clientKey) {
+        rateLimiter.check("plan:" + clientKey, 8, 60 * 60_000L);
+    }
+
+    public void checkLoginRate(String clientKey) {
+        rateLimiter.check("login:" + clientKey, 10, 15 * 60_000L);
+    }
+
+    public Map<String, Boolean> notifyChannels() {
+        return inquiryNotifier.channels();
+    }
+
+    private List<BookingInquiry> confirmedStayBookings() {
+        String today = LocalDate.now().toString();
+        if (databaseStore.isReady()) {
+            return databaseStore.listConfirmedStayBookings(today);
+        }
+        return bookings.stream()
+            .filter(item -> "confirmed".equals(item.statusOrNew()))
+            .filter(item -> item.selection() != null && item.selection().startsWith("homestay:"))
+            .filter(item -> item.checkOut().compareTo(today) >= 0)
+            .toList();
+    }
+
+    private boolean overlapsBooked(String slug, String checkIn, String checkOut) {
+        return confirmedStayBookings().stream()
+            .filter(item -> ("homestay:" + slug).equals(item.selection()))
+            .anyMatch(item -> overlaps(item.checkIn(), item.checkOut(), checkIn, checkOut));
+    }
+
+    /** Night ranges [start, end) overlap; a check-out day can be the next guest's check-in. */
+    private static boolean overlaps(String startA, String endA, String startB, String endB) {
+        return startA.compareTo(endB) < 0 && startB.compareTo(endA) < 0;
+    }
+
+    private String selectionLabel(String selection) {
+        if (selection == null) return null;
+        return bookingTargets().stream()
+            .filter(target -> target.value().equals(selection))
+            .map(target -> target.label().en())
+            .findFirst()
+            .orElse(selection);
     }
 
     public TripPlanResponse createTripPlan(TripPlanRequest request) {
@@ -230,13 +364,21 @@ public class AppService {
     }
 
     public List<BookingInquiry> bookings() {
-        List<BookingInquiry> stored = databaseStore.listBookings();
-        return stored.isEmpty() ? bookings.stream().sorted(Comparator.comparing(BookingInquiry::createdAt).reversed()).toList() : stored;
+        if (databaseStore.isReady()) {
+            try {
+                return databaseStore.listBookings();
+            } catch (IllegalStateException exception) {
+                throw new ApiException(503, "Could not load inquiries");
+            }
+        }
+        return bookings.stream().sorted(Comparator.comparing(BookingInquiry::createdAt).reversed()).toList();
     }
 
     public List<TripPlanResponse> tripPlans() {
-        List<TripPlanResponse> stored = databaseStore.listTripPlans();
-        return stored.isEmpty() ? tripPlans.stream().sorted(Comparator.comparing(TripPlanResponse::createdAt).reversed()).toList() : stored;
+        if (databaseStore.isReady()) {
+            return databaseStore.listTripPlans();
+        }
+        return tripPlans.stream().sorted(Comparator.comparing(TripPlanResponse::createdAt).reversed()).toList();
     }
 
 

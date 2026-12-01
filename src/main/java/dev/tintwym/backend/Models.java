@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.util.List;
 
 record LocalizedString(String en, String my) {}
@@ -63,7 +64,8 @@ record BookingRequest(
     @NotBlank String checkIn,
     @NotBlank String checkOut,
     @NotNull @Min(1) @Max(20) Integer guests,
-    String message
+    @Size(max = 2000) String message,
+    String website
 ) {}
 
 record BookingInquiry(
@@ -77,8 +79,28 @@ record BookingInquiry(
     String checkOut,
     Integer guests,
     String message,
-    String createdAt
-) {}
+    String createdAt,
+    String status,
+    String updatedAt
+) {
+    static final List<String> STATUSES = List.of("new", "replied", "confirmed", "closed");
+
+    String statusOrNew() {
+        return status == null || status.isBlank() ? "new" : status;
+    }
+
+    BookingInquiry withStatus(String nextStatus, String at) {
+        return new BookingInquiry(id, name, email, phone, interest, selection, checkIn, checkOut, guests, message, createdAt, nextStatus, at);
+    }
+}
+
+record BookingStatusRequest(@NotBlank String status) {}
+
+record DateRange(String start, String end) {}
+
+record Availability(String slug, List<DateRange> booked) {}
+
+record Review(String name, String country, String date, int rating, LocalizedString text) {}
 
 record TripPlanRequest(
     @NotBlank String locale,

@@ -82,8 +82,8 @@ public class DatabaseStore {
         }
     }
 
-    public void saveBooking(BookingInquiry inquiry) {
-        if (!ready) return;
+    public boolean saveBooking(BookingInquiry inquiry) {
+        if (!ready) return false;
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
             "INSERT INTO bookings (id, payload, created_at) VALUES (?, CAST(? AS jsonb), ?::timestamptz) ON CONFLICT (id) DO NOTHING"
         )) {
@@ -91,8 +91,10 @@ public class DatabaseStore {
             statement.setString(2, objectMapper.writeValueAsString(inquiry));
             statement.setString(3, inquiry.createdAt());
             statement.executeUpdate();
+            return true;
         } catch (Exception exception) {
             System.err.println("[db] booking save failed: " + exception.getMessage());
+            return false;
         }
     }
 
@@ -113,7 +115,7 @@ public class DatabaseStore {
     public List<BookingInquiry> listBookings() {
         if (!ready) return List.of();
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
-            "SELECT payload::text FROM bookings ORDER BY created_at DESC LIMIT 100"
+            "SELECT payload::text FROM bookings ORDER BY created_at DESC LIMIT 300"
         ); ResultSet resultSet = statement.executeQuery()) {
             List<BookingInquiry> items = new java.util.ArrayList<>();
             while (resultSet.next()) {
@@ -122,6 +124,56 @@ public class DatabaseStore {
             return items;
         } catch (Exception exception) {
             System.err.println("[db] list bookings failed: " + exception.getMessage());
+            throw new IllegalStateException("Could not load bookings", exception);
+        }
+    }
+
+    public boolean updateBooking(BookingInquiry inquiry) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "UPDATE bookings SET payload = CAST(? AS jsonb) WHERE id = ?"
+        )) {
+            statement.setString(1, objectMapper.writeValueAsString(inquiry));
+            statement.setString(2, inquiry.id());
+            return statement.executeUpdate() > 0;
+        } catch (Exception exception) {
+            System.err.println("[db] booking update failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public BookingInquiry findBooking(String id) {
+        if (!ready) return null;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT payload::text FROM bookings WHERE id = ?"
+        )) {
+            statement.setString(1, id);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next() ? objectMapper.readValue(resultSet.getString(1), BookingInquiry.class) : null;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] find booking failed: " + exception.getMessage());
+            return null;
+        }
+    }
+
+    /** Confirmed stay bookings whose check-out is on or after {@code fromDate} (ISO yyyy-MM-dd). */
+    public List<BookingInquiry> listConfirmedStayBookings(String fromDate) {
+        if (!ready) return List.of();
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT payload::text FROM bookings WHERE payload->>'status' = 'confirmed' "
+                + "AND payload->>'selection' LIKE 'homestay:%' AND payload->>'checkOut' >= ?"
+        )) {
+            statement.setString(1, fromDate);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<BookingInquiry> items = new java.util.ArrayList<>();
+                while (resultSet.next()) {
+                    items.add(objectMapper.readValue(resultSet.getString(1), BookingInquiry.class));
+                }
+                return items;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] list confirmed bookings failed: " + exception.getMessage());
             return List.of();
         }
     }

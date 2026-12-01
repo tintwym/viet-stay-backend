@@ -6,6 +6,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -16,7 +17,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class GeminiTripPlanner {
     private final ObjectMapper objectMapper;
-    private final HttpClient httpClient = HttpClient.newHttpClient();
+    private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
     public GeminiTripPlanner(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
@@ -87,14 +88,19 @@ public class GeminiTripPlanner {
                 )
             ));
 
-            String model = Env.get("GEMINI_MODEL", "gemini-2.5-flash");
+            String model = Env.get("GEMINI_MODEL", "gemini-3.8-flash");
             HttpRequest httpRequest = HttpRequest.newBuilder()
                 .uri(URI.create("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + apiKey))
                 .header("Content-Type", "application/json")
+                .timeout(Duration.ofSeconds(35))
                 .POST(HttpRequest.BodyPublishers.ofString(requestBody))
                 .build();
 
             HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
+            for (int attempt = 1; attempt <= 2 && isTransient(response.statusCode()); attempt++) {
+                Thread.sleep(800L * attempt);
+                response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
+            }
             if (response.statusCode() >= 400) {
                 throw new IllegalStateException("Gemini error (" + response.statusCode() + "): " + response.body());
             }
@@ -119,6 +125,10 @@ public class GeminiTripPlanner {
             System.err.println("[gemini] planner failed, using sample fallback: " + exception.getMessage());
             return null;
         }
+    }
+
+    private static boolean isTransient(int status) {
+        return status == 429 || status == 500 || status == 503;
     }
 
     private record GeminiPlanPayload(
