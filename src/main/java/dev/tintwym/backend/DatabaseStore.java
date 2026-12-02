@@ -57,98 +57,131 @@ public class DatabaseStore {
     }
 
     public void initialize() {
-        if (!isEnabled() || initialized.getAndSet(true)) {
+        if (!isEnabled() || ready) {
             return;
         }
-        try (Connection connection = openConnection(); Statement statement = connection.createStatement()) {
-            statement.executeUpdate("""
-                CREATE TABLE IF NOT EXISTS bookings (
-                  id TEXT PRIMARY KEY,
-                  payload JSONB NOT NULL,
-                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                )
-                """);
-            statement.executeUpdate("""
-                CREATE TABLE IF NOT EXISTS trip_plans (
-                  id TEXT PRIMARY KEY,
-                  plan JSONB NOT NULL,
-                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                )
-                """);
-            statement.executeUpdate("""
-                CREATE TABLE IF NOT EXISTS users (
-                  id TEXT PRIMARY KEY,
-                  payload JSONB NOT NULL,
-                  email TEXT UNIQUE NOT NULL,
-                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                )
-                """);
-            statement.executeUpdate("""
-                CREATE TABLE IF NOT EXISTS sessions (
-                  token TEXT PRIMARY KEY,
-                  user_id TEXT NOT NULL,
-                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                )
-                """);
-            statement.executeUpdate("""
-                CREATE TABLE IF NOT EXISTS point_ledger (
-                  id TEXT PRIMARY KEY,
-                  payload JSONB NOT NULL,
-                  user_id TEXT NOT NULL,
-                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                )
-                """);
-            statement.executeUpdate("""
-                CREATE TABLE IF NOT EXISTS redemptions (
-                  id TEXT PRIMARY KEY,
-                  payload JSONB NOT NULL,
-                  user_id TEXT NOT NULL,
-                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                )
-                """);
-            statement.executeUpdate("""
-                CREATE TABLE IF NOT EXISTS saved_items (
-                  user_id TEXT PRIMARY KEY,
-                  payload JSONB NOT NULL,
-                  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                )
-                """);
-            statement.executeUpdate("""
-                CREATE TABLE IF NOT EXISTS calendar_blocks (
-                  id TEXT PRIMARY KEY,
-                  payload JSONB NOT NULL,
-                  slug TEXT NOT NULL,
-                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                )
-                """);
-            statement.executeUpdate("""
-                CREATE TABLE IF NOT EXISTS admin_users (
-                  id TEXT PRIMARY KEY,
-                  payload JSONB NOT NULL,
-                  email TEXT UNIQUE NOT NULL,
-                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                )
-                """);
-            statement.executeUpdate("""
-                CREATE TABLE IF NOT EXISTS catalog_tours (
-                  slug TEXT PRIMARY KEY,
-                  payload JSONB NOT NULL,
-                  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                )
-                """);
-            statement.executeUpdate("""
-                CREATE TABLE IF NOT EXISTS catalog_homestays (
-                  slug TEXT PRIMARY KEY,
-                  payload JSONB NOT NULL,
-                  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                )
-                """);
-            ready = true;
-        } catch (Exception exception) {
-            ready = false;
-            System.err.println("[db] init failed, using memory fallback: " + exception.getMessage());
+        if (initialized.getAndSet(true)) {
+            // Another thread is initializing; wait briefly for result.
+            for (int i = 0; i < 50 && !ready; i++) {
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+            return;
         }
+
+        Exception lastError = null;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try (Connection connection = openConnection(); Statement statement = connection.createStatement()) {
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS bookings (
+                      id TEXT PRIMARY KEY,
+                      payload JSONB NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS trip_plans (
+                      id TEXT PRIMARY KEY,
+                      plan JSONB NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS users (
+                      id TEXT PRIMARY KEY,
+                      payload JSONB NOT NULL,
+                      email TEXT UNIQUE NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS sessions (
+                      token TEXT PRIMARY KEY,
+                      user_id TEXT NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS point_ledger (
+                      id TEXT PRIMARY KEY,
+                      payload JSONB NOT NULL,
+                      user_id TEXT NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS redemptions (
+                      id TEXT PRIMARY KEY,
+                      payload JSONB NOT NULL,
+                      user_id TEXT NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS saved_items (
+                      user_id TEXT PRIMARY KEY,
+                      payload JSONB NOT NULL,
+                      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS calendar_blocks (
+                      id TEXT PRIMARY KEY,
+                      payload JSONB NOT NULL,
+                      slug TEXT NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS admin_users (
+                      id TEXT PRIMARY KEY,
+                      payload JSONB NOT NULL,
+                      email TEXT UNIQUE NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS catalog_tours (
+                      slug TEXT PRIMARY KEY,
+                      payload JSONB NOT NULL,
+                      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS catalog_homestays (
+                      slug TEXT PRIMARY KEY,
+                      payload JSONB NOT NULL,
+                      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                ready = true;
+                return;
+            } catch (Exception exception) {
+                lastError = exception;
+                System.err.println(
+                    "[db] init attempt " + attempt + "/3 failed: " + exception.getMessage()
+                );
+                try {
+                    Thread.sleep(attempt * 750L);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+
+        ready = false;
+        initialized.set(false);
+        System.err.println(
+            "[db] init failed, using memory fallback: " +
+                (lastError == null ? "unknown" : lastError.getMessage())
+        );
     }
+
 
     public boolean saveBooking(BookingInquiry inquiry) {
         if (!ready) return false;
