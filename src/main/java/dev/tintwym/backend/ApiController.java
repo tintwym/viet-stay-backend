@@ -189,6 +189,16 @@ public class ApiController {
         return appService.updateBookingStatus(id, request.status());
     }
 
+    @DeleteMapping("/admin/bookings/{id}")
+    public Map<String, Boolean> deleteBooking(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id
+    ) {
+        appService.requireAdmin(authorization);
+        appService.deleteBooking(id);
+        return Map.of("ok", true);
+    }
+
     @GetMapping("/admin/trip-plans")
     public List<TripPlanResponse> adminTripPlans(@RequestHeader(value = "Authorization", required = false) String authorization) {
         appService.requireAdmin(authorization);
@@ -252,6 +262,16 @@ public class ApiController {
     ) {
         appService.requireAdmin(authorization);
         return appService.createCalendarBlock(request);
+    }
+
+    @PatchMapping("/admin/calendar-blocks/{id}")
+    public CalendarBlock updateCalendarBlock(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody CalendarBlockRequest request
+    ) {
+        appService.requireAdmin(authorization);
+        return appService.updateCalendarBlock(id, request);
     }
 
     @DeleteMapping("/admin/calendar-blocks/{id}")

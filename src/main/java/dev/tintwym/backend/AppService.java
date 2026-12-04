@@ -429,10 +429,46 @@ public class AppService {
         return block;
     }
 
+    public CalendarBlock updateCalendarBlock(String id, CalendarBlockRequest request) {
+        validateDateRange(request.start(), request.end());
+        if (getHomestay(request.slug()) == null) throw new ApiException(404, "Homestay not found");
+        CalendarBlock existing = listCalendarBlocks(null).stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElse(null);
+        if (existing == null) throw new ApiException(404, "Calendar block not found");
+        CalendarBlock updated = new CalendarBlock(
+            existing.id(),
+            request.slug().trim(),
+            request.start(),
+            request.end(),
+            trimToNull(request.reason()),
+            existing.createdAt()
+        );
+        calendarBlocks.removeIf(item -> item.id().equals(id));
+        calendarBlocks.add(0, updated);
+        if (databaseStore.isReady()) {
+            boolean saved = databaseStore.updateCalendarBlock(updated)
+                || databaseStore.saveCalendarBlock(updated);
+            if (!saved) {
+                throw new ApiException(503, "Could not update calendar block");
+            }
+        }
+        return updated;
+    }
+
     public void deleteCalendarBlock(String id) {
         calendarBlocks.removeIf(item -> item.id().equals(id));
         if (databaseStore.isReady() && !databaseStore.deleteCalendarBlock(id)) {
             // memory-only delete is fine when DB miss
+        }
+    }
+
+    public void deleteBooking(String id) {
+        boolean removedMem = bookings.removeIf(item -> item.id().equals(id));
+        boolean removedDb = databaseStore.isReady() && databaseStore.deleteBooking(id);
+        if (!removedMem && !removedDb) {
+            throw new ApiException(404, "Booking not found");
         }
     }
 

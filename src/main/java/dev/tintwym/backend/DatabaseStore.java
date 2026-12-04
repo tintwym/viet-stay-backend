@@ -243,6 +243,19 @@ public class DatabaseStore {
         }
     }
 
+    public boolean deleteBooking(String id) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "DELETE FROM bookings WHERE id = ?"
+        )) {
+            statement.setString(1, id);
+            return statement.executeUpdate() > 0;
+        } catch (Exception exception) {
+            System.err.println("[db] booking delete failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
     public BookingInquiry findBooking(String id) {
         if (!ready) return null;
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
@@ -589,6 +602,21 @@ public class DatabaseStore {
             statement.executeUpdate();
             return true;
         } catch (Exception exception) {
+            return false;
+        }
+    }
+
+    public boolean updateCalendarBlock(CalendarBlock block) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "UPDATE calendar_blocks SET payload = CAST(? AS jsonb), slug = ? WHERE id = ?"
+        )) {
+            statement.setString(1, objectMapper.writeValueAsString(block));
+            statement.setString(2, block.slug());
+            statement.setString(3, block.id());
+            return statement.executeUpdate() > 0;
+        } catch (Exception exception) {
+            System.err.println("[db] calendar block update failed: " + exception.getMessage());
             return false;
         }
     }
