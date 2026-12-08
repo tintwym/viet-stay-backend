@@ -56,3 +56,12 @@ Set these environment variables in Render:
 
 
 Use `render.yaml` for repeatable setup when deploying the backend repo.
+
+### Cold starts (free tier)
+
+Free Render web services sleep after ~15 minutes idle. This repo includes
+`.github/workflows/keep-alive.yml`, which pings `/api/health` every 10 minutes
+once pushed to GitHub (enable Actions on the backend repo).
+
+Optional: set repository variable `RENDER_HEALTH_URL` if the health URL differs.
+Paid Render plans avoid sleep entirely.

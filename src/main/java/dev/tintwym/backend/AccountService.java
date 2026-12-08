@@ -60,6 +60,7 @@ public class AccountService {
             "usr_" + Instant.now().toEpochMilli() + "_" + randomHex(3),
             request.name().trim(),
             email,
+            trimToNull(request.phone()),
             hash,
             salt,
             true,
@@ -401,6 +402,7 @@ public class AccountService {
             user.id(),
             user.name(),
             user.email(),
+            user.phone(),
             user.emailVerified(),
             balance(user.id()),
             user.createdAt()
@@ -450,5 +452,11 @@ public class AccountService {
     private static boolean secureEquals(String a, String b) {
         if (a == null || b == null) return false;
         return MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 }

@@ -170,7 +170,8 @@ record AdminLoginResponse(boolean ok, String token, String role, String email) {
 record GuestRegisterRequest(
     @NotBlank @Size(max = 120) String name,
     @NotBlank @Email String email,
-    @NotBlank @Size(min = 8, max = 128) String password
+    @NotBlank @Size(min = 8, max = 128) String password,
+    @Size(max = 40) String phone
 ) {}
 
 record GuestLoginRequest(
@@ -184,6 +185,7 @@ record GuestProfile(
     String id,
     String name,
     String email,
+    String phone,
     boolean emailVerified,
     int pointsBalance,
     String createdAt
@@ -194,6 +196,7 @@ record GuestUserRecord(
     String id,
     String name,
     String email,
+    String phone,
     String passwordHash,
     String salt,
     boolean emailVerified,

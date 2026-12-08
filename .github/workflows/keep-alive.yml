@@ -1,0 +1,24 @@
+# Pings the Render web service so free-tier instances stay warm.
+# Free services usually sleep after ~15 minutes idle; every 10 minutes is enough.
+name: Keep Render awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Health check
+        env:
+          HEALTH_URL: ${{ vars.RENDER_HEALTH_URL }}
+        run: |
+          set -euo pipefail
+          URL="${HEALTH_URL:-https://viet-stay-backend.onrender.com/api/health}"
+          echo "GET $URL"
+          # Cold wake can be slow; allow up to 90s
+          curl -fsS --max-time 90 --retry 2 --retry-delay 5 "$URL"
+          echo
