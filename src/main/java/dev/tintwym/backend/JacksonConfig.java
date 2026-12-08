@@ -8,6 +8,11 @@ import org.springframework.context.annotation.Configuration;
 public class JacksonConfig {
     @Bean
     ObjectMapper objectMapper() {
-        return new ObjectMapper().findAndRegisterModules();
+        return new ObjectMapper()
+            .findAndRegisterModules()
+            .configure(
+                com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES,
+                false
+            );
     }
 }

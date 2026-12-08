@@ -96,6 +96,13 @@ public class InquiryNotifier {
         post(url, Map.of("chat_id", Env.get("TELEGRAM_CHAT_ID").trim(), "text", text), null, "telegram");
     }
 
+    public void sendGuestMail(String to, String subject, String text) {
+        if (!emailReady()) {
+            throw new ApiException(503, "Email is not configured");
+        }
+        sendEmail(to, subject, text, null);
+    }
+
     private void sendEmail(String to, String subject, String text, String replyTo) {
         Map<String, Object> body = new java.util.HashMap<>(Map.of(
             "from", Env.get("NOTIFY_EMAIL_FROM").trim(),

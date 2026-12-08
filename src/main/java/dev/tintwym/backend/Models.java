@@ -50,7 +50,25 @@ record Homestay(
     int reviewCount,
     List<LocalizedString> amenities,
     List<String> tags,
-    LocalizedString hostNotes
+    LocalizedString hostNotes,
+    LocalizedString gettingHere
+) {}
+
+record PackageItem(String kind, String slug) {}
+
+record TravelPackage(
+    String slug,
+    LocalizedString title,
+    LocalizedString region,
+    LocalizedString summary,
+    LocalizedString pullQuote,
+    int nightsHint,
+    int daysHint,
+    int priceFromUsd,
+    String image,
+    LocalizedString imageAlt,
+    List<PackageItem> items,
+    List<LocalizedString> highlights
 ) {}
 
 record BookingTarget(String value, String kind, LocalizedString label) {}
@@ -86,7 +104,9 @@ record BookingInquiry(
     String userId,
     Integer pointsAwarded,
     String redemptionId,
-    Integer discountUsd
+    Integer discountUsd,
+    String hostItineraryNotes,
+    String guestShareToken
 ) {
     static final List<String> STATUSES = List.of("new", "replied", "confirmed", "closed");
 
@@ -97,32 +117,54 @@ record BookingInquiry(
     BookingInquiry withStatus(String nextStatus, String at) {
         return new BookingInquiry(
             id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
-            createdAt, nextStatus, at, userId, pointsAwarded, redemptionId, discountUsd
+            createdAt, nextStatus, at, userId, pointsAwarded, redemptionId, discountUsd,
+            hostItineraryNotes, guestShareToken
         );
     }
 
     BookingInquiry withPointsAwarded(int points) {
         return new BookingInquiry(
             id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
-            createdAt, status, updatedAt, userId, points, redemptionId, discountUsd
+            createdAt, status, updatedAt, userId, points, redemptionId, discountUsd,
+            hostItineraryNotes, guestShareToken
         );
     }
 
     BookingInquiry withUserId(String nextUserId) {
         return new BookingInquiry(
             id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
-            createdAt, status, updatedAt, nextUserId, pointsAwarded, redemptionId, discountUsd
+            createdAt, status, updatedAt, nextUserId, pointsAwarded, redemptionId, discountUsd,
+            hostItineraryNotes, guestShareToken
+        );
+    }
+
+    BookingInquiry withHostItineraryNotes(String notes) {
+        return new BookingInquiry(
+            id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
+            createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
+            notes, guestShareToken
+        );
+    }
+
+    BookingInquiry withGuestShareToken(String token) {
+        return new BookingInquiry(
+            id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
+            createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
+            hostItineraryNotes, token
         );
     }
 }
 
-record BookingStatusRequest(@NotBlank String status) {}
+record BookingStatusRequest(
+    @NotBlank String status,
+    @Size(max = 2000) String hostItineraryNotes
+) {}
 
 record DateRange(String start, String end) {}
 
 record Availability(String slug, List<DateRange> booked) {}
 
-record Review(String name, String country, String date, int rating, LocalizedString text) {}
+record Review(String name, String country, String date, int rating, LocalizedString text, String source) {}
 
 record TripPlanRequest(
     @NotBlank String locale,
@@ -149,14 +191,38 @@ record TripPlanResponse(
     int estimatedUsd,
     LocalizedString disclaimer,
     String source,
-    String createdAt
+    String createdAt,
+    String userId,
+    String shareToken,
+    String checkIn,
+    String checkOut,
+    Integer guests,
+    List<String> interests,
+    String notes
 ) {}
+
+/** Read-only inquiry summary for tokenized guest links (no email/phone). */
+record PublicGuestQuote(
+    String guestFirstName,
+    String selectionLabel,
+    String selection,
+    String interest,
+    String checkIn,
+    String checkOut,
+    Integer guests,
+    String status,
+    String hostItineraryNotes,
+    String guestMessage
+) {}
+
+record ShareLinkResponse(String token, String path) {}
 
 record HealthResponse(
     boolean ok,
     String service,
     int tours,
     int homestays,
+    int packages,
     int bookings,
     int tripPlans,
     boolean aiConfigured,
@@ -166,6 +232,8 @@ record HealthResponse(
 record AdminLoginRequest(String email, @NotBlank String password) {}
 
 record AdminLoginResponse(boolean ok, String token, String role, String email) {}
+
+record AdminContext(String adminId, String role, String email) {}
 
 record GuestRegisterRequest(
     @NotBlank @Size(max = 120) String name,
@@ -275,3 +343,7 @@ record AdminUserCreateRequest(
 record CatalogTourUpsert(@NotNull Tour tour) {}
 
 record CatalogHomestayUpsert(@NotNull Homestay homestay) {}
+
+record CatalogPackageUpsert(@NotNull TravelPackage travelPackage) {}
+
+record VerifyEmailConfirmResponse(boolean ok, boolean emailVerified) {}

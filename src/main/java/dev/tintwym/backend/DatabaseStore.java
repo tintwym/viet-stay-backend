@@ -1,6 +1,7 @@
 package dev.tintwym.backend;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
 import java.net.URI;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -102,7 +103,19 @@ public class DatabaseStore {
                     CREATE TABLE IF NOT EXISTS sessions (
                       token TEXT PRIMARY KEY,
                       user_id TEXT NOT NULL,
-                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                      expires_at TIMESTAMPTZ
+                    )
+                    """);
+                statement.executeUpdate("""
+                    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS admin_sessions (
+                      token TEXT PRIMARY KEY,
+                      admin_id TEXT NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                      expires_at TIMESTAMPTZ NOT NULL
                     )
                     """);
                 statement.executeUpdate("""
@@ -157,6 +170,27 @@ public class DatabaseStore {
                       payload JSONB NOT NULL,
                       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                     )
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS catalog_packages (
+                      slug TEXT PRIMARY KEY,
+                      payload JSONB NOT NULL,
+                      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS email_verify_tokens (
+                      token TEXT PRIMARY KEY,
+                      user_id TEXT NOT NULL,
+                      expires_at TIMESTAMPTZ NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE INDEX IF NOT EXISTS idx_bookings_guest_share ON bookings ((payload->>'guestShareToken'))
+                    """);
+                statement.executeUpdate("""
+                    CREATE INDEX IF NOT EXISTS idx_trip_plans_share ON trip_plans ((plan->>'shareToken'))
                     """);
                 ready = true;
                 return;
@@ -276,7 +310,8 @@ public class DatabaseStore {
         if (!ready) return List.of();
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
             "SELECT payload::text FROM bookings WHERE payload->>'status' = 'confirmed' "
-                + "AND payload->>'selection' LIKE 'homestay:%' AND payload->>'checkOut' >= ?"
+                + "AND (payload->>'selection' LIKE 'homestay:%' OR payload->>'selection' LIKE 'package:%') "
+                + "AND payload->>'checkOut' >= ?"
         )) {
             statement.setString(1, fromDate);
             try (ResultSet resultSet = statement.executeQuery()) {
@@ -305,6 +340,123 @@ public class DatabaseStore {
         } catch (Exception exception) {
             System.err.println("[db] list trip plans failed: " + exception.getMessage());
             return List.of();
+        }
+    }
+
+    public TripPlanResponse findTripPlan(String id) {
+        if (!ready) return null;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT plan::text FROM trip_plans WHERE id = ?"
+        )) {
+            statement.setString(1, id);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next()
+                    ? objectMapper.readValue(resultSet.getString(1), TripPlanResponse.class)
+                    : null;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] find trip plan failed: " + exception.getMessage());
+            return null;
+        }
+    }
+
+    public TripPlanResponse findTripPlanByShareToken(String token) {
+        if (!ready) return null;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT plan::text FROM trip_plans WHERE plan->>'shareToken' = ? LIMIT 1"
+        )) {
+            statement.setString(1, token);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next()
+                    ? objectMapper.readValue(resultSet.getString(1), TripPlanResponse.class)
+                    : null;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] find plan share failed: " + exception.getMessage());
+            return null;
+        }
+    }
+
+    public boolean updateTripPlan(TripPlanResponse plan) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "UPDATE trip_plans SET plan = CAST(? AS jsonb) WHERE id = ?"
+        )) {
+            statement.setString(1, objectMapper.writeValueAsString(plan));
+            statement.setString(2, plan.id());
+            return statement.executeUpdate() > 0;
+        } catch (Exception exception) {
+            System.err.println("[db] trip plan update failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public BookingInquiry findBookingByGuestShareToken(String token) {
+        if (!ready) return null;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT payload::text FROM bookings WHERE payload->>'guestShareToken' = ? LIMIT 1"
+        )) {
+            statement.setString(1, token);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next()
+                    ? objectMapper.readValue(resultSet.getString(1), BookingInquiry.class)
+                    : null;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] find booking share failed: " + exception.getMessage());
+            return null;
+        }
+    }
+
+    public boolean saveEmailVerifyToken(String token, String userId, String expiresAt) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO email_verify_tokens (token, user_id, expires_at) VALUES (?, ?, ?::timestamptz)"
+        )) {
+            statement.setString(1, token);
+            statement.setString(2, userId);
+            statement.setString(3, expiresAt);
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            System.err.println("[db] email verify save failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public String consumeEmailVerifyToken(String token) {
+        if (!ready) return null;
+        try (Connection connection = openConnection()) {
+            String userId = null;
+            try (PreparedStatement select = connection.prepareStatement(
+                "SELECT user_id, expires_at::text FROM email_verify_tokens WHERE token = ?"
+            )) {
+                select.setString(1, token);
+                try (ResultSet resultSet = select.executeQuery()) {
+                    if (!resultSet.next()) return null;
+                    userId = resultSet.getString(1);
+                    Instant expires = Instant.parse(resultSet.getString(2));
+                    if (Instant.now().isAfter(expires)) {
+                        try (PreparedStatement delete = connection.prepareStatement(
+                            "DELETE FROM email_verify_tokens WHERE token = ?"
+                        )) {
+                            delete.setString(1, token);
+                            delete.executeUpdate();
+                        }
+                        return null;
+                    }
+                }
+            }
+            try (PreparedStatement delete = connection.prepareStatement(
+                "DELETE FROM email_verify_tokens WHERE token = ?"
+            )) {
+                delete.setString(1, token);
+                delete.executeUpdate();
+            }
+            return userId;
+        } catch (Exception exception) {
+            System.err.println("[db] email verify consume failed: " + exception.getMessage());
+            return null;
         }
     }
 
@@ -381,13 +533,15 @@ public class DatabaseStore {
         }
     }
 
-    public boolean saveSession(String token, String userId) {
+    public boolean saveSession(String token, String userId, String expiresAtIso) {
         if (!ready) return false;
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
-            "INSERT INTO sessions (token, user_id) VALUES (?, ?) ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id"
+            "INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?::timestamptz) "
+                + "ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id, expires_at = EXCLUDED.expires_at"
         )) {
             statement.setString(1, token);
             statement.setString(2, userId);
+            statement.setString(3, expiresAtIso);
             statement.executeUpdate();
             return true;
         } catch (Exception exception) {
@@ -397,17 +551,81 @@ public class DatabaseStore {
     }
 
     public String findSessionUserId(String token) {
+        SessionBinding binding = findGuestSession(token);
+        return binding == null ? null : binding.subjectId();
+    }
+
+    public SessionBinding findGuestSession(String token) {
         if (!ready) return null;
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
-            "SELECT user_id FROM sessions WHERE token = ?"
+            "SELECT user_id, expires_at FROM sessions WHERE token = ? AND (expires_at IS NULL OR expires_at > NOW())"
         )) {
             statement.setString(1, token);
             try (ResultSet resultSet = statement.executeQuery()) {
-                return resultSet.next() ? resultSet.getString(1) : null;
+                if (!resultSet.next()) return null;
+                String userId = resultSet.getString(1);
+                java.sql.Timestamp expiresAt = resultSet.getTimestamp(2);
+                Instant expires = expiresAt == null ? null : expiresAt.toInstant();
+                return new SessionBinding(userId, expires);
             }
         } catch (Exception exception) {
             System.err.println("[db] session find failed: " + exception.getMessage());
             return null;
+        }
+    }
+
+    public boolean saveAdminSession(String token, String adminId, String expiresAtIso) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO admin_sessions (token, admin_id, expires_at) VALUES (?, ?, ?::timestamptz) "
+                + "ON CONFLICT (token) DO UPDATE SET admin_id = EXCLUDED.admin_id, expires_at = EXCLUDED.expires_at"
+        )) {
+            statement.setString(1, token);
+            statement.setString(2, adminId);
+            statement.setString(3, expiresAtIso);
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            System.err.println("[db] admin session save failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public String findAdminSessionAdminId(String token) {
+        SessionBinding binding = findAdminSession(token);
+        return binding == null ? null : binding.subjectId();
+    }
+
+    public SessionBinding findAdminSession(String token) {
+        if (!ready) return null;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT admin_id, expires_at FROM admin_sessions WHERE token = ? AND expires_at > NOW()"
+        )) {
+            statement.setString(1, token);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!resultSet.next()) return null;
+                String adminId = resultSet.getString(1);
+                java.sql.Timestamp expiresAt = resultSet.getTimestamp(2);
+                Instant expires = expiresAt == null ? null : expiresAt.toInstant();
+                return new SessionBinding(adminId, expires);
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] admin session find failed: " + exception.getMessage());
+            return null;
+        }
+    }
+
+    public record SessionBinding(String subjectId, Instant expiresAt) {}
+
+    public void deleteAdminSession(String token) {
+        if (!ready) return;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "DELETE FROM admin_sessions WHERE token = ?"
+        )) {
+            statement.setString(1, token);
+            statement.executeUpdate();
+        } catch (Exception exception) {
+            System.err.println("[db] admin session delete failed: " + exception.getMessage());
         }
     }
 
@@ -782,6 +1000,50 @@ public class DatabaseStore {
             List<Homestay> items = new java.util.ArrayList<>();
             while (resultSet.next()) {
                 items.add(objectMapper.readValue(resultSet.getString(1), Homestay.class));
+            }
+            return items;
+        } catch (Exception exception) {
+            return List.of();
+        }
+    }
+
+    public boolean saveCatalogPackage(TravelPackage travelPackage) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO catalog_packages (slug, payload, updated_at) VALUES (?, CAST(? AS jsonb), NOW()) "
+                + "ON CONFLICT (slug) DO UPDATE SET payload = CAST(? AS jsonb), updated_at = NOW()"
+        )) {
+            String json = objectMapper.writeValueAsString(travelPackage);
+            statement.setString(1, travelPackage.slug());
+            statement.setString(2, json);
+            statement.setString(3, json);
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            return false;
+        }
+    }
+
+    public boolean deleteCatalogPackage(String slug) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "DELETE FROM catalog_packages WHERE slug = ?"
+        )) {
+            statement.setString(1, slug);
+            return statement.executeUpdate() > 0;
+        } catch (Exception exception) {
+            return false;
+        }
+    }
+
+    public List<TravelPackage> listCatalogPackages() {
+        if (!ready) return List.of();
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT payload::text FROM catalog_packages ORDER BY slug"
+        ); ResultSet resultSet = statement.executeQuery()) {
+            List<TravelPackage> items = new java.util.ArrayList<>();
+            while (resultSet.next()) {
+                items.add(objectMapper.readValue(resultSet.getString(1), TravelPackage.class));
             }
             return items;
         } catch (Exception exception) {

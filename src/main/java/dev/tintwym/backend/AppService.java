@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 public class AppService {
     private final List<Tour> seedTours = CatalogData.tours();
     private final List<Homestay> seedHomestays = CatalogData.homestays();
+    private final List<TravelPackage> seedPackages = CatalogData.packages();
     private final List<BookingInquiry> bookings = new CopyOnWriteArrayList<>();
     private final List<TripPlanResponse> tripPlans = new CopyOnWriteArrayList<>();
     private final List<CalendarBlock> calendarBlocks = new CopyOnWriteArrayList<>();
@@ -50,6 +51,7 @@ public class AppService {
             "an-viet-api",
             tours.size(),
             homestays.size(),
+            packages().size(),
             databaseStore.isReady() ? databaseStore.countBookings() : bookings.size(),
             databaseStore.isReady() ? databaseStore.countTripPlans() : tripPlans.size(),
             hasAiKey(),
@@ -124,12 +126,21 @@ public class AppService {
         List<BookingTarget> targets = new ArrayList<>();
         tours().forEach(tour -> targets.add(new BookingTarget("tour:" + tour.slug(), "tour", tour.title())));
         allHomestays().forEach(stay -> targets.add(new BookingTarget("homestay:" + stay.slug(), "homestay", stay.title())));
+        packages().forEach(pkg -> targets.add(new BookingTarget("package:" + pkg.slug(), "package", pkg.title())));
         return targets;
+    }
+
+    public List<TravelPackage> packages() {
+        return mergePackages();
+    }
+
+    public @Nullable TravelPackage getPackage(String slug) {
+        return packages().stream().filter(item -> item.slug().equals(slug)).findFirst().orElse(null);
     }
 
     public BookingInquiry createBooking(BookingRequest request, String clientKey, @Nullable String authorization) {
         validateDateRange(request.checkIn(), request.checkOut());
-        if (!List.of("tour", "homestay", "both").contains(request.interest())) {
+        if (!List.of("tour", "homestay", "both", "package").contains(request.interest())) {
             throw new ApiException(400, "Invalid booking interest");
         }
         rateLimiter.check("booking:" + clientKey, 5, 10 * 60_000L);
@@ -144,6 +155,18 @@ public class AppService {
                 throw new ApiException(409, "Those dates are already booked for this stay");
             }
         }
+        if (selection != null && selection.startsWith("package:")) {
+            String slug = selection.substring("package:".length());
+            TravelPackage pkg = getPackage(slug);
+            if (pkg == null) {
+                throw new ApiException(400, "Unknown package selection");
+            }
+            for (PackageItem item : pkg.items()) {
+                if ("homestay".equals(item.kind()) && overlapsBooked(item.slug(), request.checkIn(), request.checkOut())) {
+                    throw new ApiException(409, "Those dates are already booked for a stay in this package");
+                }
+            }
+        }
 
         GuestUserRecord guest = null;
         if (authorization != null && !authorization.isBlank()) {
@@ -154,7 +177,10 @@ public class AppService {
         String id = "bk_" + Instant.now().toEpochMilli() + "_" + Integer.toHexString(ThreadLocalRandom.current().nextInt(0x1000, 0xffff));
         // Bots fill the hidden "website" field; answer like a success but keep nothing.
         if (request.website() != null && !request.website().isBlank()) {
-            return new BookingInquiry(id, "", "", null, request.interest(), null, request.checkIn(), request.checkOut(), request.guests(), null, now, "new", now, null, null, null, null);
+            return new BookingInquiry(
+                id, "", "", null, request.interest(), null, request.checkIn(), request.checkOut(), request.guests(),
+                null, now, "new", now, null, null, null, null, null, null
+            );
         }
 
         String userId = guest != null ? guest.id() : null;
@@ -189,7 +215,9 @@ public class AppService {
             userId,
             null,
             redemption == null ? null : redemption.id(),
-            discountUsd
+            discountUsd,
+            null,
+            null
         );
         bookings.add(0, inquiry);
         if (databaseStore.isReady() && !databaseStore.saveBooking(inquiry)) {
@@ -200,7 +228,7 @@ public class AppService {
         return inquiry;
     }
 
-    public synchronized BookingInquiry updateBookingStatus(String id, String status) {
+    public synchronized BookingInquiry updateBookingStatus(String id, String status, String hostItineraryNotes) {
         String next = status.trim().toLowerCase(Locale.ROOT);
         if (!BookingInquiry.STATUSES.contains(next)) {
             throw new ApiException(400, "Invalid status");
@@ -214,12 +242,17 @@ public class AppService {
         if (current == null) {
             throw new ApiException(404, "Booking not found");
         }
-        if ("confirmed".equals(next) && !"confirmed".equals(current.statusOrNew())
-            && current.selection() != null && current.selection().startsWith("homestay:")
-            && overlapsBooked(current.selection().substring("homestay:".length()), current.checkIn(), current.checkOut())) {
-            throw new ApiException(409, "Another confirmed booking already covers these dates");
+        if ("confirmed".equals(next) && !"confirmed".equals(current.statusOrNew())) {
+            for (String staySlug : homestaySlugsForSelection(current.selection())) {
+                if (overlapsBooked(staySlug, current.checkIn(), current.checkOut())) {
+                    throw new ApiException(409, "Another confirmed booking already covers these dates");
+                }
+            }
         }
         BookingInquiry updated = current.withStatus(next, Instant.now().toString());
+        if (hostItineraryNotes != null) {
+            updated = updated.withHostItineraryNotes(trimToNull(hostItineraryNotes));
+        }
         if ("confirmed".equals(next) && !"confirmed".equals(current.statusOrNew())) {
             accountService.awardForConfirmedBooking(updated);
             if (updated.userId() != null) {
@@ -239,7 +272,7 @@ public class AppService {
             throw new ApiException(404, "Homestay not found");
         }
         List<DateRange> booked = new ArrayList<>(confirmedStayBookings().stream()
-            .filter(item -> ("homestay:" + slug).equals(item.selection()))
+            .filter(item -> homestaySlugsForSelection(item.selection()).contains(slug))
             .map(item -> new DateRange(item.checkIn(), item.checkOut()))
             .toList());
         listCalendarBlocks(slug).forEach(block -> booked.add(new DateRange(block.start(), block.end())));
@@ -273,14 +306,36 @@ public class AppService {
         }
         return bookings.stream()
             .filter(item -> "confirmed".equals(item.statusOrNew()))
-            .filter(item -> item.selection() != null && item.selection().startsWith("homestay:"))
+            .filter(item -> item.selection() != null && !homestaySlugsForSelection(item.selection()).isEmpty())
             .filter(item -> item.checkOut().compareTo(today) >= 0)
             .toList();
     }
 
+    private List<String> homestaySlugsForSelection(@Nullable String selection) {
+        if (selection == null || selection.isBlank()) {
+            return List.of();
+        }
+        if (selection.startsWith("homestay:")) {
+            String slug = selection.substring("homestay:".length()).trim();
+            return slug.isEmpty() ? List.of() : List.of(slug);
+        }
+        if (selection.startsWith("package:")) {
+            String slug = selection.substring("package:".length()).trim();
+            TravelPackage pkg = getPackage(slug);
+            if (pkg == null) {
+                return List.of();
+            }
+            return pkg.items().stream()
+                .filter(item -> "homestay".equals(item.kind()))
+                .map(PackageItem::slug)
+                .toList();
+        }
+        return List.of();
+    }
+
     private boolean overlapsBooked(String slug, String checkIn, String checkOut) {
         boolean bookingOverlap = confirmedStayBookings().stream()
-            .filter(item -> ("homestay:" + slug).equals(item.selection()))
+            .filter(item -> homestaySlugsForSelection(item.selection()).contains(slug))
             .anyMatch(item -> overlaps(item.checkIn(), item.checkOut(), checkIn, checkOut));
         if (bookingOverlap) return true;
         return listCalendarBlocks(slug).stream()
@@ -301,14 +356,21 @@ public class AppService {
             .orElse(selection);
     }
 
-    public TripPlanResponse createTripPlan(TripPlanRequest request) {
+    public TripPlanResponse createTripPlan(TripPlanRequest request, @Nullable String authorization) {
         validateDateRange(request.checkIn(), request.checkOut());
+        String userId = null;
+        if (authorization != null && !authorization.isBlank()) {
+            try {
+                userId = accountService.requireGuest(authorization).id();
+            } catch (ApiException ignored) {
+                userId = null;
+            }
+        }
 
         TripPlanResponse aiPlan = geminiTripPlanner.generate(request, tours(), allHomestays());
         if (aiPlan != null) {
-            TripPlanResponse sanitizedAiPlan = sanitizePlan(aiPlan);
-            tripPlans.add(0, sanitizedAiPlan);
-            databaseStore.saveTripPlan(sanitizedAiPlan);
+            TripPlanResponse sanitizedAiPlan = withPlanMeta(sanitizePlan(aiPlan), request, userId);
+            persistTripPlan(sanitizedAiPlan);
             return sanitizedAiPlan;
         }
 
@@ -370,21 +432,226 @@ public class AppService {
         }
 
         int estimatedUsd = Math.min(budget, (int) Math.round(primaryTour.priceFromUsd() * request.guests() * 0.35 + primaryStay.priceFromUsd() * nights));
-        TripPlanResponse response = sanitizePlan(new TripPlanResponse(
-            "plan_sample_" + Instant.now().toEpochMilli(),
-            new LocalizedString(
-                "A " + daysWanted + "-day Vietnam sketch mixing " + primaryTour.title().en() + " with " + primaryStay.title().en() + ".",
-                daysWanted + " ရက် ဗီယက်နမ်အစီအစဉ် - " + primaryTour.title().my() + " နှင့် " + primaryStay.title().my() + "။"
-            ),
-            days,
-            estimatedUsd,
-            new LocalizedString("", ""),
-            "sample",
-            Instant.now().toString()
-        ));
-        tripPlans.add(0, response);
-        databaseStore.saveTripPlan(response);
+        TripPlanResponse response = withPlanMeta(
+            sanitizePlan(new TripPlanResponse(
+                "plan_sample_" + Instant.now().toEpochMilli(),
+                new LocalizedString(
+                    "A " + daysWanted + "-day Vietnam sketch mixing " + primaryTour.title().en() + " with " + primaryStay.title().en() + ".",
+                    daysWanted + " ရက် ဗီယက်နမ်အစီအစဉ် - " + primaryTour.title().my() + " နှင့် " + primaryStay.title().my() + "။"
+                ),
+                days,
+                estimatedUsd,
+                new LocalizedString("", ""),
+                "sample",
+                Instant.now().toString(),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+            )),
+            request,
+            userId
+        );
+        persistTripPlan(response);
         return response;
+    }
+
+    public List<TripPlanResponse> tripPlansForUser(String userId) {
+        return allTripPlans().stream()
+            .filter(plan -> userId.equals(plan.userId()))
+            .sorted(Comparator.comparing(TripPlanResponse::createdAt).reversed())
+            .toList();
+    }
+
+    public TripPlanResponse getTripPlanForUser(String userId, String planId) {
+        TripPlanResponse plan = findTripPlan(planId);
+        if (plan == null || !userId.equals(plan.userId())) {
+            throw new ApiException(404, "Plan not found");
+        }
+        return plan;
+    }
+
+    public ShareLinkResponse shareTripPlan(String userId, String planId) {
+        TripPlanResponse plan = getTripPlanForUser(userId, planId);
+        String token = plan.shareToken();
+        if (token == null || token.isBlank()) {
+            token = "pls_" + randomToken();
+            TripPlanResponse updated = new TripPlanResponse(
+                plan.id(),
+                plan.summary(),
+                plan.days(),
+                plan.estimatedUsd(),
+                plan.disclaimer(),
+                plan.source(),
+                plan.createdAt(),
+                plan.userId(),
+                token,
+                plan.checkIn(),
+                plan.checkOut(),
+                plan.guests(),
+                plan.interests(),
+                plan.notes()
+            );
+            replaceTripPlan(updated);
+            token = updated.shareToken();
+        }
+        return new ShareLinkResponse(token, "/share/plan/" + token);
+    }
+
+    public TripPlanResponse publicTripPlan(String token) {
+        TripPlanResponse plan = findTripPlanByShareToken(token);
+        if (plan == null) {
+            throw new ApiException(404, "Plan not found");
+        }
+        return stripPlanForPublic(plan);
+    }
+
+    public ShareLinkResponse ensureBookingGuestShare(String bookingId) {
+        BookingInquiry booking = requireBooking(bookingId);
+        String token = booking.guestShareToken();
+        if (token == null || token.isBlank()) {
+            token = "q_" + randomToken();
+            replaceBooking(booking.withGuestShareToken(token));
+        }
+        return new ShareLinkResponse(token, "/share/quote/" + token);
+    }
+
+    public PublicGuestQuote publicGuestQuote(String token) {
+        BookingInquiry booking = findBookingByGuestShareToken(token);
+        if (booking == null) {
+            throw new ApiException(404, "Quote not found");
+        }
+        String firstName = booking.name() == null ? "Guest" : booking.name().trim().split("\\s+")[0];
+        return new PublicGuestQuote(
+            firstName,
+            selectionLabel(booking.selection()),
+            booking.selection(),
+            booking.interest(),
+            booking.checkIn(),
+            booking.checkOut(),
+            booking.guests(),
+            booking.statusOrNew(),
+            booking.hostItineraryNotes(),
+            booking.message()
+        );
+    }
+
+    private BookingInquiry requireBooking(String id) {
+        BookingInquiry booking = findBooking(id);
+        if (booking == null) {
+            throw new ApiException(404, "Booking not found");
+        }
+        return booking;
+    }
+
+    private BookingInquiry findBooking(String id) {
+        if (databaseStore.isReady()) {
+            BookingInquiry item = databaseStore.findBooking(id);
+            if (item != null) return item;
+        }
+        return bookings.stream().filter(item -> item.id().equals(id)).findFirst().orElse(null);
+    }
+
+    private BookingInquiry findBookingByGuestShareToken(String token) {
+        if (databaseStore.isReady()) {
+            BookingInquiry item = databaseStore.findBookingByGuestShareToken(token);
+            if (item != null) return item;
+        }
+        return bookings.stream()
+            .filter(item -> token.equals(item.guestShareToken()))
+            .findFirst()
+            .orElse(null);
+    }
+
+    private void replaceBooking(BookingInquiry updated) {
+        bookings.replaceAll(item -> item.id().equals(updated.id()) ? updated : item);
+        if (databaseStore.isReady() && !databaseStore.updateBooking(updated)) {
+            throw new ApiException(503, "Could not update inquiry");
+        }
+    }
+
+    private List<TripPlanResponse> allTripPlans() {
+        if (databaseStore.isReady()) {
+            return databaseStore.listTripPlans();
+        }
+        return new ArrayList<>(tripPlans);
+    }
+
+    private TripPlanResponse findTripPlan(String id) {
+        if (databaseStore.isReady()) {
+            TripPlanResponse item = databaseStore.findTripPlan(id);
+            if (item != null) return item;
+        }
+        return tripPlans.stream().filter(item -> item.id().equals(id)).findFirst().orElse(null);
+    }
+
+    private TripPlanResponse findTripPlanByShareToken(String token) {
+        if (databaseStore.isReady()) {
+            TripPlanResponse item = databaseStore.findTripPlanByShareToken(token);
+            if (item != null) return item;
+        }
+        return tripPlans.stream()
+            .filter(item -> token.equals(item.shareToken()))
+            .findFirst()
+            .orElse(null);
+    }
+
+    private void persistTripPlan(TripPlanResponse plan) {
+        tripPlans.add(0, plan);
+        databaseStore.saveTripPlan(plan);
+    }
+
+    private void replaceTripPlan(TripPlanResponse plan) {
+        tripPlans.replaceAll(item -> item.id().equals(plan.id()) ? plan : item);
+        if (databaseStore.isReady() && !databaseStore.updateTripPlan(plan)) {
+            throw new ApiException(503, "Could not update trip plan");
+        }
+    }
+
+    private TripPlanResponse withPlanMeta(TripPlanResponse plan, TripPlanRequest request, @Nullable String userId) {
+        return new TripPlanResponse(
+            plan.id(),
+            plan.summary(),
+            plan.days(),
+            plan.estimatedUsd(),
+            plan.disclaimer(),
+            plan.source(),
+            plan.createdAt(),
+            userId,
+            plan.shareToken(),
+            request.checkIn(),
+            request.checkOut(),
+            request.guests(),
+            List.copyOf(request.interests()),
+            trimToNull(request.notes())
+        );
+    }
+
+    private TripPlanResponse stripPlanForPublic(TripPlanResponse plan) {
+        return new TripPlanResponse(
+            plan.id(),
+            plan.summary(),
+            plan.days(),
+            plan.estimatedUsd(),
+            plan.disclaimer(),
+            plan.source(),
+            plan.createdAt(),
+            null,
+            plan.shareToken(),
+            plan.checkIn(),
+            plan.checkOut(),
+            plan.guests(),
+            plan.interests(),
+            null
+        );
+    }
+
+    private String randomToken() {
+        return Integer.toHexString(ThreadLocalRandom.current().nextInt(0x1000_0000, 0x7fff_ffff))
+            + Integer.toHexString(ThreadLocalRandom.current().nextInt(0x1000, 0xffff));
     }
 
     public AdminLoginResponse login(String email, String password) {
@@ -395,8 +662,22 @@ public class AppService {
         return accountService.adminLogin(email, password);
     }
 
-    public void requireAdmin(String authorizationHeader) {
-        accountService.requireAdmin(authorizationHeader);
+    public AdminContext requireAdmin(String authorizationHeader) {
+        return accountService.requireAdmin(authorizationHeader);
+    }
+
+    public void requireAdminMutation(String authorizationHeader) {
+        AdminContext context = requireAdmin(authorizationHeader);
+        if ("viewer".equals(context.role())) {
+            throw new ApiException(403, "Read-only admin role");
+        }
+    }
+
+    public void requireAdminOwner(String authorizationHeader) {
+        AdminContext context = requireAdmin(authorizationHeader);
+        if (!"owner".equals(context.role())) {
+            throw new ApiException(403, "Owner role required");
+        }
     }
 
     public AccountService accounts() {
@@ -512,6 +793,21 @@ public class AppService {
         if (databaseStore.isReady()) databaseStore.deleteCatalogHomestay(slug);
     }
 
+    public TravelPackage upsertPackage(TravelPackage travelPackage) {
+        if (travelPackage.slug() == null || travelPackage.slug().isBlank()) {
+            throw new ApiException(400, "Package slug required");
+        }
+        validatePackageItems(travelPackage);
+        if (databaseStore.isReady() && !databaseStore.saveCatalogPackage(travelPackage)) {
+            throw new ApiException(500, "Could not save package");
+        }
+        return travelPackage;
+    }
+
+    public void deletePackage(String slug) {
+        if (databaseStore.isReady()) databaseStore.deleteCatalogPackage(slug);
+    }
+
     private List<Tour> mergeTours() {
         Map<String, Tour> merged = new java.util.LinkedHashMap<>();
         seedTours.forEach(tour -> merged.put(tour.slug(), tour));
@@ -527,7 +823,70 @@ public class AppService {
         if (databaseStore.isReady()) {
             databaseStore.listCatalogHomestays().forEach(stay -> merged.put(stay.slug(), stay));
         }
+        return merged.values().stream().map(this::enrichHomestay).toList();
+    }
+
+    private List<TravelPackage> mergePackages() {
+        Map<String, TravelPackage> merged = new java.util.LinkedHashMap<>();
+        seedPackages.forEach(pkg -> merged.put(pkg.slug(), pkg));
+        if (databaseStore.isReady()) {
+            databaseStore.listCatalogPackages().forEach(pkg -> merged.put(pkg.slug(), pkg));
+        }
         return new ArrayList<>(merged.values());
+    }
+
+    private Homestay enrichHomestay(Homestay stay) {
+        if (stay.gettingHere() != null && stay.gettingHere().en() != null && !stay.gettingHere().en().isBlank()) {
+            return stay;
+        }
+        LocalizedString fallback = seedHomestays.stream()
+            .filter(seed -> seed.slug().equals(stay.slug()))
+            .map(Homestay::gettingHere)
+            .filter(Objects::nonNull)
+            .findFirst()
+            .orElse(new LocalizedString(
+                "Message us with your arrival time for transfer tips and a pinned location.",
+                "ရောက်ရှိမည့်အချိန် ပို့ပေးပါက လမ်းညွှန်နှင့် တည်နေရာ pin ပေးပါမယ်။"
+            ));
+        return new Homestay(
+            stay.slug(),
+            stay.title(),
+            stay.city(),
+            stay.neighborhood(),
+            stay.summary(),
+            stay.nightsHint(),
+            stay.priceFromUsd(),
+            stay.maxGuests(),
+            stay.bedrooms(),
+            stay.beds(),
+            stay.bathrooms(),
+            stay.propertyType(),
+            stay.lat(),
+            stay.lng(),
+            stay.image(),
+            stay.imageAlt(),
+            stay.photos(),
+            stay.rating(),
+            stay.reviewCount(),
+            stay.amenities(),
+            stay.tags(),
+            stay.hostNotes(),
+            fallback
+        );
+    }
+
+    private void validatePackageItems(TravelPackage pkg) {
+        for (PackageItem item : pkg.items()) {
+            if (!"tour".equals(item.kind()) && !"homestay".equals(item.kind())) {
+                throw new ApiException(400, "Package items must be tour or homestay");
+            }
+            if ("tour".equals(item.kind()) && getTour(item.slug()) == null) {
+                throw new ApiException(400, "Unknown tour in package: " + item.slug());
+            }
+            if ("homestay".equals(item.kind()) && getHomestay(item.slug()) == null) {
+                throw new ApiException(400, "Unknown homestay in package: " + item.slug());
+            }
+        }
     }
 
     public List<BookingInquiry> bookings() {
@@ -564,7 +923,14 @@ public class AppService {
             plan.estimatedUsd(),
             plan.disclaimer(),
             plan.source(),
-            plan.createdAt()
+            plan.createdAt(),
+            plan.userId(),
+            plan.shareToken(),
+            plan.checkIn(),
+            plan.checkOut(),
+            plan.guests(),
+            plan.interests(),
+            plan.notes()
         );
     }
 

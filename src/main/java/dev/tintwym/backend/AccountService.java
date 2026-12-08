@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
@@ -18,18 +19,24 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class AccountService {
+    private static final long GUEST_SESSION_DAYS = 30;
+    private static final long ADMIN_SESSION_DAYS = 14;
+
     private final DatabaseStore databaseStore;
+    private final InquiryNotifier inquiryNotifier;
+    private final Map<String, EmailVerifyEntry> emailVerifyTokens = new ConcurrentHashMap<>();
     private final List<GuestUserRecord> users = new CopyOnWriteArrayList<>();
-    private final Map<String, String> sessions = new ConcurrentHashMap<>();
+    private final Map<String, SessionEntry> sessions = new ConcurrentHashMap<>();
     private final List<PointLedgerEntry> ledger = new CopyOnWriteArrayList<>();
     private final List<Redemption> redemptions = new CopyOnWriteArrayList<>();
     private final Map<String, List<SavedItem>> savedByUser = new ConcurrentHashMap<>();
     private final List<AdminUserRecord> adminUsers = new CopyOnWriteArrayList<>();
-    private final Map<String, String> adminSessions = new ConcurrentHashMap<>();
+    private final Map<String, SessionEntry> adminSessions = new ConcurrentHashMap<>();
     private final SecureRandom secureRandom = new SecureRandom();
 
-    public AccountService(DatabaseStore databaseStore) {
+    public AccountService(DatabaseStore databaseStore, InquiryNotifier inquiryNotifier) {
         this.databaseStore = databaseStore;
+        this.inquiryNotifier = inquiryNotifier;
     }
 
     public int pointsPerConfirmed() {
@@ -63,7 +70,7 @@ public class AccountService {
             trimToNull(request.phone()),
             hash,
             salt,
-            true,
+            false,
             now
         );
         users.add(0, user);
@@ -93,11 +100,7 @@ public class AccountService {
     public GuestUserRecord requireGuest(String authorization) {
         String token = bearer(authorization);
         if (token.isBlank()) throw new ApiException(401, "Unauthorized");
-        String userId = sessions.get(token);
-        if (userId == null && databaseStore.isReady()) {
-            userId = databaseStore.findSessionUserId(token);
-            if (userId != null) sessions.put(token, userId);
-        }
+        String userId = resolveGuestSessionUserId(token);
         if (userId == null) throw new ApiException(401, "Unauthorized");
         GuestUserRecord user = findUserById(userId);
         if (user == null) throw new ApiException(401, "Unauthorized");
@@ -106,6 +109,94 @@ public class AccountService {
 
     public GuestProfile profile(GuestUserRecord user) {
         return toProfile(user);
+    }
+
+    public void requestEmailVerification(GuestUserRecord user) {
+        if (user.emailVerified()) {
+            throw new ApiException(400, "Email already verified");
+        }
+        String token = "ev_" + randomHex(24);
+        Instant expires = Instant.now().plus(2, ChronoUnit.DAYS);
+        emailVerifyTokens.put(token, new EmailVerifyEntry(user.id(), expires));
+        if (databaseStore.isReady()) {
+            databaseStore.saveEmailVerifyToken(token, user.id(), expires.toString());
+        }
+        String site = guestSiteUrl();
+        String link = site + "/account?verify=" + token;
+        inquiryNotifier.sendGuestMail(
+            user.email(),
+            "Verify your email — An Việt",
+            """
+                Hi %s,
+
+                Confirm your email for An Việt:
+
+                %s
+
+                This link expires in 48 hours. If you did not create an account, you can ignore this email.
+
+                — An Việt team
+                """.formatted(user.name(), link)
+        );
+    }
+
+    public VerifyEmailConfirmResponse confirmEmailVerification(String token) {
+        if (token == null || token.isBlank()) {
+            throw new ApiException(400, "Invalid token");
+        }
+        String userId = resolveEmailVerifyUserId(token.trim());
+        if (userId == null) {
+            throw new ApiException(400, "Invalid or expired token");
+        }
+        GuestUserRecord user = findUserById(userId);
+        if (user == null) {
+            throw new ApiException(404, "User not found");
+        }
+        if (user.emailVerified()) {
+            return new VerifyEmailConfirmResponse(true, true);
+        }
+        GuestUserRecord verified = new GuestUserRecord(
+            user.id(),
+            user.name(),
+            user.email(),
+            user.phone(),
+            user.passwordHash(),
+            user.salt(),
+            true,
+            user.createdAt()
+        );
+        replaceUser(verified);
+        return new VerifyEmailConfirmResponse(true, true);
+    }
+
+    private String resolveEmailVerifyUserId(String token) {
+        EmailVerifyEntry cached = emailVerifyTokens.get(token);
+        if (cached != null) {
+            if (cached.isExpired()) {
+                emailVerifyTokens.remove(token);
+                return null;
+            }
+            emailVerifyTokens.remove(token);
+            return cached.userId();
+        }
+        return databaseStore.isReady() ? databaseStore.consumeEmailVerifyToken(token) : null;
+    }
+
+    private void replaceUser(GuestUserRecord user) {
+        users.replaceAll(item -> item.id().equals(user.id()) ? user : item);
+        if (databaseStore.isReady()) databaseStore.saveUser(user);
+    }
+
+    private static String guestSiteUrl() {
+        String raw = Env.get("GUEST_SITE_URL", Env.get("NEXT_PUBLIC_SITE_URL", "http://localhost:3847")).trim();
+        if (raw.isBlank()) return "http://localhost:3847";
+        return raw.replaceAll("/$", "");
+    }
+
+    private record EmailVerifyEntry(String userId, Instant expiresAt) {
+        boolean isExpired() {
+            return Instant.now().isAfter(expiresAt);
+        }
     }
 
     public List<PointLedgerEntry> ledgerFor(String userId) {
@@ -298,38 +389,39 @@ public class AccountService {
 
     public AdminLoginResponse adminLogin(String email, String password) {
         String envPassword = Env.get("ADMIN_PASSWORD", "").trim();
-        // Bootstrap: shared env password (optional email)
+        String normalizedEmail = email == null || email.isBlank()
+            ? "admin@anviet.local"
+            : email.trim().toLowerCase(Locale.ROOT);
+        // Bootstrap: shared env password (optional email) issues a normal random session.
         if (!envPassword.isBlank() && envPassword.equals(password)
             && (email == null || email.isBlank() || "admin@anviet.local".equalsIgnoreCase(email.trim()))) {
-            String token = legacyAdminToken(envPassword);
-            adminSessions.put(token, "env-admin");
-            return new AdminLoginResponse(true, token, "owner", email == null || email.isBlank() ? "admin@anviet.local" : email.trim().toLowerCase(Locale.ROOT));
+            AdminUserRecord admin = ensureBootstrapAdmin(normalizedEmail, envPassword);
+            String token = createAdminSession(admin.id());
+            return new AdminLoginResponse(true, token, admin.role(), admin.email());
         }
         if (email == null || email.isBlank()) {
             throw new ApiException(401, "Invalid credentials");
         }
-        AdminUserRecord admin = findAdminByEmail(email.trim().toLowerCase(Locale.ROOT));
+        AdminUserRecord admin = findAdminByEmail(normalizedEmail);
         if (admin == null || !secureEquals(admin.passwordHash(), hashPassword(password, admin.salt()))) {
             throw new ApiException(401, "Invalid credentials");
         }
-        String token = randomHex(32);
-        adminSessions.put(token, admin.id());
+        String token = createAdminSession(admin.id());
         return new AdminLoginResponse(true, token, admin.role(), admin.email());
     }
 
-    public void requireAdmin(String authorizationHeader) {
+    public AdminContext requireAdmin(String authorizationHeader) {
         String token = bearer(authorizationHeader);
         if (token.isBlank()) throw new ApiException(401, "Unauthorized");
-        if (adminSessions.containsKey(token)) return;
-        String envPassword = Env.get("ADMIN_PASSWORD", "").trim();
-        if (!envPassword.isBlank()) {
-            String legacy = legacyAdminToken(envPassword);
-            if (secureEquals(legacy, token)) {
-                adminSessions.put(token, "env-admin");
-                return;
-            }
+        String adminId = resolveAdminSessionAdminId(token);
+        if (adminId == null) throw new ApiException(401, "Unauthorized");
+        AdminUserRecord admin = findAdminById(adminId);
+        if (admin == null) {
+            adminSessions.remove(token);
+            databaseStore.deleteAdminSession(token);
+            throw new ApiException(401, "Unauthorized");
         }
-        throw new ApiException(401, "Unauthorized");
+        return new AdminContext(admin.id(), admin.role(), admin.email());
     }
 
     public AdminUserPublic createAdminUser(AdminUserCreateRequest request) {
@@ -375,6 +467,36 @@ public class AccountService {
         return adminUsers.stream().filter(item -> item.email().equalsIgnoreCase(email)).findFirst().orElse(null);
     }
 
+    private AdminUserRecord findAdminById(String id) {
+        if (id == null) return null;
+        if (databaseStore.isReady()) {
+            for (AdminUserRecord user : databaseStore.listAdminUsers()) {
+                if (user.id().equals(id)) return user;
+            }
+        }
+        return adminUsers.stream().filter(item -> item.id().equals(id)).findFirst().orElse(null);
+    }
+
+    private AdminUserRecord ensureBootstrapAdmin(String email, String password) {
+        AdminUserRecord existing = findAdminByEmail(email);
+        if (existing != null) return existing;
+        String salt = randomHex(16);
+        AdminUserRecord user = new AdminUserRecord(
+            "adm_" + Instant.now().toEpochMilli() + "_" + randomHex(3),
+            email,
+            hashPassword(password, salt),
+            salt,
+            "owner",
+            Instant.now().toString()
+        );
+        adminUsers.add(0, user);
+        if (databaseStore.isReady() && !databaseStore.saveAdminUser(user)) {
+            adminUsers.removeIf(item -> item.id().equals(user.id()));
+            throw new ApiException(503, "Could not create bootstrap admin");
+        }
+        return user;
+    }
+
     private Redemption findRedemption(String id) {
         if (databaseStore.isReady()) {
             Redemption item = databaseStore.findRedemption(id);
@@ -411,9 +533,68 @@ public class AccountService {
 
     private String createGuestSession(String userId) {
         String token = randomHex(32);
-        sessions.put(token, userId);
-        if (databaseStore.isReady()) databaseStore.saveSession(token, userId);
+        Instant expires = Instant.now().plus(GUEST_SESSION_DAYS, ChronoUnit.DAYS);
+        sessions.put(token, new SessionEntry(userId, expires));
+        if (databaseStore.isReady()) databaseStore.saveSession(token, userId, expires.toString());
         return token;
+    }
+
+    private String createAdminSession(String adminId) {
+        String token = randomHex(32);
+        Instant expires = Instant.now().plus(ADMIN_SESSION_DAYS, ChronoUnit.DAYS);
+        adminSessions.put(token, new SessionEntry(adminId, expires));
+        if (databaseStore.isReady()) databaseStore.saveAdminSession(token, adminId, expires.toString());
+        return token;
+    }
+
+    private String resolveGuestSessionUserId(String token) {
+        SessionEntry cached = sessions.get(token);
+        if (cached != null) {
+            if (cached.isExpired()) {
+                sessions.remove(token);
+                databaseStore.deleteSession(token);
+                return null;
+            }
+            return cached.subjectId();
+        }
+        DatabaseStore.SessionBinding binding = databaseStore.isReady() ? databaseStore.findGuestSession(token) : null;
+        if (binding == null) {
+            databaseStore.deleteSession(token);
+            return null;
+        }
+        Instant expires = binding.expiresAt() != null
+            ? binding.expiresAt()
+            : Instant.now().plus(GUEST_SESSION_DAYS, ChronoUnit.DAYS);
+        sessions.put(token, new SessionEntry(binding.subjectId(), expires));
+        return binding.subjectId();
+    }
+
+    private String resolveAdminSessionAdminId(String token) {
+        SessionEntry cached = adminSessions.get(token);
+        if (cached != null) {
+            if (cached.isExpired()) {
+                adminSessions.remove(token);
+                databaseStore.deleteAdminSession(token);
+                return null;
+            }
+            return cached.subjectId();
+        }
+        DatabaseStore.SessionBinding binding = databaseStore.isReady() ? databaseStore.findAdminSession(token) : null;
+        if (binding == null) {
+            databaseStore.deleteAdminSession(token);
+            return null;
+        }
+        Instant expires = binding.expiresAt() != null
+            ? binding.expiresAt()
+            : Instant.now().plus(ADMIN_SESSION_DAYS, ChronoUnit.DAYS);
+        adminSessions.put(token, new SessionEntry(binding.subjectId(), expires));
+        return binding.subjectId();
+    }
+
+    private record SessionEntry(String subjectId, Instant expiresAt) {
+        boolean isExpired() {
+            return expiresAt != null && Instant.now().isAfter(expiresAt);
+        }
     }
 
     private static String bearer(String authorization) {
@@ -421,16 +602,6 @@ public class AccountService {
             return authorization.substring(7).trim();
         }
         return "";
-    }
-
-    private static String legacyAdminToken(String adminPassword) {
-        try {
-            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
-            mac.init(new javax.crypto.spec.SecretKeySpec(adminPassword.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            return HexFormat.of().formatHex(mac.doFinal("tintwym-admin-session".getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception exception) {
-            throw new IllegalStateException("Could not create admin token", exception);
-        }
     }
 
     private String hashPassword(String password, String salt) {

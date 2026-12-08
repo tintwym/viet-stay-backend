@@ -119,7 +119,11 @@ final class CatalogData {
                     new LocalizedString("Self check-in", "ကိုယ်တိုင် ဝင်ရောက်နိုင်")
                 ),
                 List.of("beach", "wifi", "ac"),
-                new LocalizedString("Host Linh leaves fresh fruit and a city map. Quiet after 10pm.", "အိမ်ရှင်လင်းက သစ်သီးလတ်ဆတ်နှင့် မြို့မြေပုံ ထားပေးသည်။ ည ၁၀ နောက် တိတ်ဆိတ်။")
+                new LocalizedString("Host Linh leaves fresh fruit and a city map. Quiet after 10pm.", "အိမ်ရှင်လင်းက သစ်သီးလတ်ဆတ်နှင့် မြို့မြေပုံ ထားပေးသည်။ ည ၁၀ နောက် တိတ်ဆိတ်။"),
+                gh(
+                    "From Da Nang airport (DAD), 15–20 minutes by taxi or Grab along the beach road. Ask the driver for Vo Nguyen Giap / My Khe beach access — the loft is two minutes from the sand.",
+                    "ဒါနန်းလေဆိပ် (DAD) မှ ကားဖြင့် ၁၅–၂၀ မိနစ်။ ယာဉ်မောင်းကို Vo Nguyên Giap / မီခေကမ်းခြေ ဖြင့် ဆောင်ရှောက်ခိုင်းပါ — လော့ဖ်သည် သဲထံမှ မိနစ်နှစ်သာ။"
+                )
             ),
             new Homestay(
                 "hai-chau-courtyard-flat",
@@ -140,7 +144,11 @@ final class CatalogData {
                     new LocalizedString("Full kitchen", "မီးဖိုချောင် အပြည့်အစုံ")
                 ),
                 List.of("city-center", "wifi", "ac", "family"),
-                new LocalizedString("Hosts An & Hoa can suggest the best bun cha ca nearby.", "အိမ်ရှင်အန်နှင့် ဟွာက အနီးအနား အကောင်းဆုံး ဘွန်းချက်ကာကို ညွှန်ပြပေးနိုင်သည်။")
+                new LocalizedString("Hosts An & Hoa can suggest the best bun cha ca nearby.", "အိမ်ရှင်အန်နှင့် ဟွာက အနီးအနား အကောင်းဆုံး ဘွန်းချက်ကာကို ညွှန်ပြပေးနိုင်သည်။"),
+                gh(
+                    "10 minutes from DAD airport or 5 minutes from Da Nang station. The courtyard is in Hai Chau — pin the Han market area; hosts meet you at the gate if you message arrival time.",
+                    "လေဆိပ် ၁၀ မိနစ် သို့မဟုတ် ဘူတာရုံ ၅ မိနစ်။ ဟိုင်ချောင်ရှိ အတွင်းခြံ — ဟန်ဈေး ဧရိယာ pin ထား၍ ရောက်ချိန် ပို့ပေးပါက အိမ်ရှင်များ ဖိတ်ခေါ်ပေးသည်။"
+                )
             ),
             new Homestay(
                 "son-tra-garden-house",
@@ -161,7 +169,11 @@ final class CatalogData {
                     new LocalizedString("Fast Wi‑Fi", "အမြန် Wi‑Fi")
                 ),
                 List.of("nature", "family", "wifi", "ac"),
-                new LocalizedString("Perfect if you want Son Tra mornings without downtown noise.", "ဆွန်ထရာနံနက်များကို မြို့ဆူညံမှုမပါဘဲ ခံစားချင်သူများအတွက် သင့်တော်သည်။")
+                new LocalizedString("Perfect if you want Son Tra mornings without downtown noise.", "ဆွန်ထရာနံနက်များကို မြို့ဆူညံမှုမပါဘဲ ခံစားချင်သူများအတွက် သင့်တော်သည်။"),
+                gh(
+                    "20–25 minutes from the city center via the Son Tra peninsula road. A car or scooter works best — the last stretch is hillside. Host can recommend a trusted driver from DAD.",
+                    "ဆွန်ထရာကျွန်းဆွယ်လမ်းဖြင့် မြို့လယ်မှ ၂၀–၂၅ မိနစ်။ ကား သို့မဟုတ် စကူတာ အကောင်းဆုံး — နောက်ဆုံးပိုင်း တောင်စောင်း။ လေဆိပ်မှ ယာဉ်မောင်း အကြံပြုနိုင်သည်။"
+                )
             ),
             new Homestay(
                 "airport-transit-studio",
@@ -182,7 +194,11 @@ final class CatalogData {
                     new LocalizedString("Self check-in", "ကိုယ်တိုင် ဝင်ရောက်နိုင်")
                 ),
                 List.of("near-airport", "wifi", "ac"),
-                new LocalizedString("Host Minh can arrange a 10-minute airport transfer on request.", "အိမ်ရှင်မင်းက လေဆိပ်ခရီး ၁၀ မိနစ်ကို တောင်းဆိုပါက စီစဉ်ပေးနိုင်သည်။")
+                new LocalizedString("Host Minh can arrange a 10-minute airport transfer on request.", "အိမ်ရှင်မင်းက လေဆိပ်ခရီး ၁၀ မိနစ်ကို တောင်းဆိုပါက စီစဉ်ပေးနိုင်သည်။"),
+                gh(
+                    "Under 10 minutes from Da Nang International Airport — ideal for late arrivals. Message host for paid pickup; otherwise Grab works from the arrival hall.",
+                    "ဒါနန်းအပြည်ပြည်ဆိုင်ရ်လေဆိပ်မှ ၁၀ မိနစ်အောက် — ညနက်ရောက်သူများအတွက် သင့်တော်။ အခကြေးငွေဖြင့် လေဆိပ်ခေါ်ယူ တောင်းပါ။ မဟုတ်ရင် Grab သုံး၍ရသည်။"
+                )
             ),
             new Homestay(
                 "han-river-balcony-apt",
@@ -203,7 +219,11 @@ final class CatalogData {
                     new LocalizedString("Elevator", "ဓာတ်လှေကား")
                 ),
                 List.of("city-center", "wifi", "ac"),
-                new LocalizedString("Ask for the rooftop cafe tip — sunset over the bridge is worth it.", "အမိုးပေါ်ကော်ဖီဆိုင်ကို မေးပါ — တံတားပေါ်နေဝင်ချိန် တန်သည်။")
+                new LocalizedString("Ask for the rooftop cafe tip — sunset over the bridge is worth it.", "အမိုးပေါ်ကော်ဖီဆိုင်ကို မေးပါ — တံတားပေါ်နေဝင်ချိန် တန်သည်။"),
+                gh(
+                    "Central Hai Chau — 10 minutes from the airport, walking distance to Dragon Bridge and the Han River promenade. Drop-off at the building lobby; elevator to the apartment.",
+                    "ဟိုင်ချောင်မြို့လယ် — လေဆိပ် ၁၀ မိနစ်၊ နဂါးတံတားနှင့် ဟန်မြစ် လမ်းလျှောက်အကွာအဝေး။ အဆောက်အဦ ဝင်းပေါင်းတွင် ဆင်းပါ။"
+                )
             ),
             new Homestay(
                 "my-an-family-villa",
@@ -225,7 +245,11 @@ final class CatalogData {
                     new LocalizedString("Full kitchen", "မီးဖိုချောင် အပြည့်အစုံ")
                 ),
                 List.of("beach", "family", "wifi", "ac"),
-                new LocalizedString("Host family stocks kids’ beach gear and a high chair on request.", "ကလေးကမ်းခြေပစ္စည်းနှင့် ကလေးထိုင်ခုံကို တောင်းဆိုပါက ပေးသည်။")
+                new LocalizedString("Host family stocks kids’ beach gear and a high chair on request.", "ကလေးကမ်းခြေပစ္စည်းနှင့် ကလေးထိုင်ခုံကို တောင်းဆိုပါက ပေးသည်။"),
+                gh(
+                    "My An / beach district: 15 minutes from DAD, 5 minutes on foot to My An Beach. Villa has on-street parking; message gate code before arrival.",
+                    "မီအန် / ကမ်းခြေဒေသ — လေဆိပ် ၁၅ မိနစ်၊ မီအန်ကမ်းခြေသို့ ခြေလျင် ၅ မိနစ်။ ကားရပ်နားနိုင်ပြီး ရောက်မည့်အချိန် ပို့ပေးပါ။"
+                )
             ),
             new Homestay(
                 "an-thuong-cafe-room",
@@ -246,7 +270,11 @@ final class CatalogData {
                     new LocalizedString("Cafe downstairs", "အောက်ထပ်ကော်ဖီဆိုင်")
                 ),
                 List.of("beach", "wifi", "ac"),
-                new LocalizedString("Great for solo travelers who want An Thuong energy without a hotel.", "ဟိုတယ်မလိုဘဲ အန်ထွောင် လှုပ်ရှားမှုလိုသော တစ်ဦးတည်းခရီးသည်များအတွက်။")
+                new LocalizedString("Great for solo travelers who want An Thuong energy without a hotel.", "ဟိုတယ်မလိုဘဲ အန်ထွောင် လှုပ်ရှားမှုလိုသော တစ်ဦးတည်းခရီးသည်များအတွက်။"),
+                gh(
+                    "An Thuong cafe streets off Vo Nguyen Giap — Grab from DAD (~15 min). Evening arrivals: use the host’s pin; scooter parking in the lane behind the cafe.",
+                    "Vo Nguyên Giap မှ အန်ထွောင်ကော်ဖီလမ်း — Grab ဖြင့် လေဆိပ် ၁၅ မိနစ်။ ညဘက် ရောက်ပါက host pin သုံးပြီး ကော်ဖီဆိုင်နောက် လမ်းတွင် စကူတာရပ်။"
+                )
             ),
             new Homestay(
                 "non-nuoc-stone-studio",
@@ -267,9 +295,103 @@ final class CatalogData {
                     new LocalizedString("Workspace desk", "အလုပ်စားပွဲ")
                 ),
                 List.of("nature", "wifi", "ac"),
-                new LocalizedString("Host Trang shares the quieter trail up Marble Mountains.", "အိမ်ရှင်ထရန်က ကျောက်တောင်များသို့ လူနည်းသော တက်လမ်းကို မျှဝေသည်။")
+                new LocalizedString("Host Trang shares the quieter trail up Marble Mountains.", "အိမ်ရှင်ထရန်က ကျောက်တောင်များသို့ လူနည်းသော တက်လမ်းကို မျှဝေသည်။"),
+                gh(
+                    "Marble Mountains (Ngu Hanh Son) area — 25 minutes from DAD, 15 from Hoi An by car. Rent a scooter locally or book a car via host; parking at the studio gate.",
+                    "ငူဟန်ဆွန် ကျောက်တောင်ဒေသ — လေဆိပ် ၂၅ မိနစ်၊ ဟွိုင်အန်မှ ကား ၁၅ မိနစ်။ စကူတာ ငှား သို့မဟုတ် ယာဉ်မောင်း စီစဉ်ပါ။"
+                )
             )
         );
+    }
+
+    static List<TravelPackage> packages() {
+        return List.of(
+            new TravelPackage(
+                "halong-lagoon-escape",
+                new LocalizedString("Ha Long lagoon escape", "ဟာလောင်ရေအိုင် ရှောင်လွှဲခရီး"),
+                new LocalizedString("North coast & Da Nang base", "မြောက်ကမ်းရိုးတန်း နှင့် ဒါနန်းအခြေစိုက်"),
+                new LocalizedString(
+                    "Five days between limestone mist and a Da Nang beach loft — bay kayaking, one night on the water, then slow evenings by My Khe.",
+                    "ကျောက်တုံးမြူမှုနှင့် ဒါနန်းကမ်းခြေ လော့ဖ်ကြား ငါးရက် — ရေအိုင်ကယပ်၊ ရေပေါ်တစ်ည၊ မီခေညနေများ။"
+                ),
+                new LocalizedString(
+                    "“We wanted Ha Long without rushing back to Hanoi every night.”",
+                    "“ဟာနွေးသို့ ညတိုင်း မပြန်ဘဲ ဟာလောင်ကို ခံစားချင်ခဲ့သည်။”"
+                ),
+                3,
+                5,
+                1180,
+                "/images/ha-long.jpg",
+                new LocalizedString("Ha Long Bay karst islands in morning mist", "နံနက်မြူဖြင့် ဟာလောင်ပင်လယ်ကွေ့"),
+                List.of(
+                    new PackageItem("tour", "ha-long-sapa-loop"),
+                    new PackageItem("homestay", "my-khe-beach-loft")
+                ),
+                List.of(
+                    new LocalizedString("Private transfers coordinated as one itinerary", "အစီအစဉ်တစ်ခုလုံး ယာဉ်ပို့ဆောင်"),
+                    new LocalizedString("Beach loft before or after the bay loop", "ပင်လယ်ကွေ့ခရီးမတိုင်မီ/ပြီး ကမ်းခြေလော့ဖ်"),
+                    new LocalizedString("Single inquiry — no online checkout", "မေးမြန်းမှုတစ်ခုတည်း — အွန်လိုင်း ငွေမချေ")
+                )
+            ),
+            new TravelPackage(
+                "central-heritage-lanterns",
+                new LocalizedString("Central heritage & lanterns", "အလယ်ပိုင်း အမွေအနှစ်နှင့် မီးပုံးများ"),
+                new LocalizedString("Hoi An · Hue · Da Nang", "ဟွိုင်အန် · ဟွေ · ဒါနန်း"),
+                new LocalizedString(
+                    "Four days of old-town lanterns and imperial citadels, with a Hai Chau courtyard flat as your Da Nang home base.",
+                    "ဟိုင်အန်မီးပုံးများနှင့် ဟွေနန်းတော် လေးရက်၊ ဒါနန်းအခြေစိုက် ဟိုင်ချောင်အတွင်းခြံတိုက်ခန်း။"
+                ),
+                new LocalizedString(
+                    "“Tailor a ao dai in the morning, cycle the lagoon by afternoon.”",
+                    "“မနက်ပိုင်း အင်္ကျီချုပ်၊ နေ့လည်ပိုင်း ရေအိုင်ဘေး စက်ဘီး။”"
+                ),
+                3,
+                4,
+                890,
+                "/images/hoi-an.jpg",
+                new LocalizedString("Lanterns along a Hoi An canal at dusk", "နေဝင်ချိန် ဟွိုင်အန် တူးမြောင်မီးပုံးများ"),
+                List.of(
+                    new PackageItem("tour", "hoi-an-hue-heritage"),
+                    new PackageItem("homestay", "hai-chau-courtyard-flat")
+                ),
+                List.of(
+                    new LocalizedString("Heritage tour with driver days built in", "ယာဉ်မောင်းပါ အမွေအနှစ်ခရီး"),
+                    new LocalizedString("Walkable Da Nang flat between tour legs", "ခရီးအပိုင်းကြား လမ်းလျှောက်နိုင် တိုက်ခန်း"),
+                    new LocalizedString("Cooking class lunch included on tour", "ခရီးစဉ်တွင် ချက်ပြုတ်သင်တန်း နေ့လည်စာ")
+                )
+            ),
+            new TravelPackage(
+                "son-tra-slow-ridge",
+                new LocalizedString("Son Tra slow ridge", "ဆွန်ထရာ ဖြည်းဖြည်းတောင်စောင်း"),
+                new LocalizedString("Da Nang peninsula", "ဒါနန်းကျွန်းဆွယ်"),
+                new LocalizedString(
+                    "Mekong delta slow days paired with a garden house on Son Tra — orchards and floating markets, then mountain air and family dinners.",
+                    "မဲခေါင်ဖြည်းဖြည်းခရီးနှင့် ဆွန်ထရာဥယျာဉ်အိမ် — သစ်သီးခြံနှင့် ရေပေါ်ဈေး၊ ထို့နောက် တောင်လေနှင့် မိသားစုညစာ။"
+                ),
+                new LocalizedString(
+                    "“Trade one busy city night for langurs at dawn.”",
+                    "“မြို့လယ်ညတစ်ပါးကို နံနက်မိုးလင်းရာ မျောက်များနှင့် လဲလဲမယ်။”"
+                ),
+                4,
+                3,
+                620,
+                "/images/stays/son-tra-1.jpg",
+                new LocalizedString("Garden house on the Son Tra hillside", "ဆွန်ထရာတောင်စောင်းရှိ ဥယျာဉ်အိမ်"),
+                List.of(
+                    new PackageItem("tour", "mekong-delta-slow"),
+                    new PackageItem("homestay", "son-tra-garden-house")
+                ),
+                List.of(
+                    new LocalizedString("Delta floating market morning on tour", "ခရီးစဉ်တွင် မိုးသောက်ရေပေါ်ဈေး"),
+                    new LocalizedString("Peninsula garden house for quiet nights", "တိတ်ဆိတ်သောညများ ဥယျာဉ်အိမ်"),
+                    new LocalizedString("Flexible order — delta or stay first", "အစဉ်လိုက် ပြင်ဆင်နိုင် — ဒေသ သို့မဟုတ် တည်းခိုမှု ဦးစွာ")
+                )
+            )
+        );
+    }
+
+    private static LocalizedString gh(String en, String my) {
+        return new LocalizedString(en, my);
     }
 
     private static final Map<String, List<Review>> REVIEWS = Map.of(
@@ -320,6 +442,6 @@ final class CatalogData {
     }
 
     private static Review review(String name, String country, String date, int rating, String en, String my) {
-        return new Review(name, country, date, rating, new LocalizedString(en, my));
+        return new Review(name, country, date, rating, new LocalizedString(en, my), "sample");
     }
 }

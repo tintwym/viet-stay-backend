@@ -119,7 +119,14 @@ public class GeminiTripPlanner {
                 Math.max(0, payload.estimatedUsd()),
                 new LocalizedString("", ""),
                 "gemini",
-                Instant.now().toString()
+                Instant.now().toString(),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
             );
         } catch (Exception exception) {
             System.err.println("[gemini] planner failed, using sample fallback: " + exception.getMessage());

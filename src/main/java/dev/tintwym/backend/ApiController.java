@@ -67,6 +67,20 @@ public class ApiController {
         return stay;
     }
 
+    @GetMapping("/packages")
+    public List<TravelPackage> packages() {
+        return appService.packages();
+    }
+
+    @GetMapping("/packages/{slug}")
+    public TravelPackage travelPackage(@PathVariable String slug) {
+        TravelPackage pkg = appService.getPackage(slug);
+        if (pkg == null) {
+            throw new ApiException(404, "Package not found");
+        }
+        return pkg;
+    }
+
     @GetMapping("/homestays/{slug}/availability")
     public Availability homestayAvailability(@PathVariable String slug) {
         return appService.availability(slug);
@@ -96,9 +110,23 @@ public class ApiController {
     }
 
     @PostMapping("/ai/trip-plan")
-    public TripPlanResponse createTripPlan(@Valid @RequestBody TripPlanRequest request, HttpServletRequest http) {
-        appService.checkTripPlanRate(clientKey(http));
-        return appService.createTripPlan(request);
+    public TripPlanResponse createTripPlan(
+        @Valid @RequestBody TripPlanRequest request,
+        HttpServletRequest http,
+        @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        appService.checkTripPlanRate(tripPlanRateKey(http, authorization));
+        return appService.createTripPlan(request, authorization);
+    }
+
+    @GetMapping("/share/plan/{token}")
+    public TripPlanResponse publicTripPlan(@PathVariable String token) {
+        return appService.publicTripPlan(token);
+    }
+
+    @GetMapping("/share/quote/{token}")
+    public PublicGuestQuote publicGuestQuote(@PathVariable String token) {
+        return appService.publicGuestQuote(token);
     }
 
     @PostMapping("/auth/register")
@@ -129,6 +157,36 @@ public class ApiController {
     public List<BookingInquiry> myBookings(@RequestHeader(value = "Authorization", required = false) String authorization) {
         GuestUserRecord user = appService.accounts().requireGuest(authorization);
         return appService.bookingsForUser(user.id());
+    }
+
+    @GetMapping("/me/trip-plans")
+    public List<TripPlanResponse> myTripPlans(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        return appService.tripPlansForUser(user.id());
+    }
+
+    @PostMapping("/me/trip-plans/{id}/share")
+    public ShareLinkResponse shareMyTripPlan(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id
+    ) {
+        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        return appService.shareTripPlan(user.id(), id);
+    }
+
+    @PostMapping("/auth/verify-email/request")
+    public Map<String, Boolean> requestVerifyEmail(
+        @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        appService.accounts().requestEmailVerification(user);
+        return Map.of("ok", true);
+    }
+
+    @PostMapping("/auth/verify-email/confirm")
+    public VerifyEmailConfirmResponse confirmVerifyEmail(@RequestBody Map<String, String> body) {
+        String token = body == null ? null : body.get("token");
+        return appService.accounts().confirmEmailVerification(token);
     }
 
     @GetMapping("/me/ledger")
@@ -185,8 +243,17 @@ public class ApiController {
         @PathVariable String id,
         @Valid @RequestBody BookingStatusRequest request
     ) {
-        appService.requireAdmin(authorization);
-        return appService.updateBookingStatus(id, request.status());
+        appService.requireAdminMutation(authorization);
+        return appService.updateBookingStatus(id, request.status(), request.hostItineraryNotes());
+    }
+
+    @PostMapping("/admin/bookings/{id}/guest-share")
+    public ShareLinkResponse adminBookingGuestShare(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id
+    ) {
+        appService.requireAdminMutation(authorization);
+        return appService.ensureBookingGuestShare(id);
     }
 
     @DeleteMapping("/admin/bookings/{id}")
@@ -194,7 +261,7 @@ public class ApiController {
         @RequestHeader(value = "Authorization", required = false) String authorization,
         @PathVariable String id
     ) {
-        appService.requireAdmin(authorization);
+        appService.requireAdminMutation(authorization);
         appService.deleteBooking(id);
         return Map.of("ok", true);
     }
@@ -223,7 +290,7 @@ public class ApiController {
         @PathVariable String id,
         @Valid @RequestBody PointsAdjustRequest request
     ) {
-        appService.requireAdmin(authorization);
+        appService.requireAdminOwner(authorization);
         appService.accounts().adjustPoints(id, request.delta(), request.reason());
         GuestUserRecord user = appService.accounts().findUserById(id);
         if (user == null) throw new ApiException(404, "Guest not found");
@@ -242,7 +309,7 @@ public class ApiController {
         @PathVariable String id,
         @Valid @RequestBody RedemptionStatusRequest request
     ) {
-        appService.requireAdmin(authorization);
+        appService.requireAdminMutation(authorization);
         return appService.accounts().updateRedemption(id, request.status(), request.discountUsd());
     }
 
@@ -260,7 +327,7 @@ public class ApiController {
         @RequestHeader(value = "Authorization", required = false) String authorization,
         @Valid @RequestBody CalendarBlockRequest request
     ) {
-        appService.requireAdmin(authorization);
+        appService.requireAdminMutation(authorization);
         return appService.createCalendarBlock(request);
     }
 
@@ -270,7 +337,7 @@ public class ApiController {
         @PathVariable String id,
         @Valid @RequestBody CalendarBlockRequest request
     ) {
-        appService.requireAdmin(authorization);
+        appService.requireAdminMutation(authorization);
         return appService.updateCalendarBlock(id, request);
     }
 
@@ -279,7 +346,7 @@ public class ApiController {
         @RequestHeader(value = "Authorization", required = false) String authorization,
         @PathVariable String id
     ) {
-        appService.requireAdmin(authorization);
+        appService.requireAdminMutation(authorization);
         appService.deleteCalendarBlock(id);
         return Map.of("ok", true);
     }
@@ -295,7 +362,7 @@ public class ApiController {
         @RequestHeader(value = "Authorization", required = false) String authorization,
         @Valid @RequestBody AdminUserCreateRequest request
     ) {
-        appService.requireAdmin(authorization);
+        appService.requireAdminOwner(authorization);
         return appService.accounts().createAdminUser(request);
     }
 
@@ -305,7 +372,7 @@ public class ApiController {
         @PathVariable String slug,
         @Valid @RequestBody Tour tour
     ) {
-        appService.requireAdmin(authorization);
+        appService.requireAdminMutation(authorization);
         if (!slug.equals(tour.slug())) throw new ApiException(400, "Slug mismatch");
         return appService.upsertTour(tour);
     }
@@ -315,7 +382,7 @@ public class ApiController {
         @RequestHeader(value = "Authorization", required = false) String authorization,
         @PathVariable String slug
     ) {
-        appService.requireAdmin(authorization);
+        appService.requireAdminMutation(authorization);
         appService.deleteTour(slug);
         return Map.of("ok", true);
     }
@@ -326,7 +393,7 @@ public class ApiController {
         @PathVariable String slug,
         @Valid @RequestBody Homestay stay
     ) {
-        appService.requireAdmin(authorization);
+        appService.requireAdminMutation(authorization);
         if (!slug.equals(stay.slug())) throw new ApiException(400, "Slug mismatch");
         return appService.upsertHomestay(stay);
     }
@@ -336,9 +403,42 @@ public class ApiController {
         @RequestHeader(value = "Authorization", required = false) String authorization,
         @PathVariable String slug
     ) {
-        appService.requireAdmin(authorization);
+        appService.requireAdminMutation(authorization);
         appService.deleteHomestay(slug);
         return Map.of("ok", true);
+    }
+
+    @PutMapping("/admin/catalog/packages/{slug}")
+    public TravelPackage upsertPackage(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String slug,
+        @Valid @RequestBody TravelPackage travelPackage
+    ) {
+        appService.requireAdminMutation(authorization);
+        if (!slug.equals(travelPackage.slug())) throw new ApiException(400, "Slug mismatch");
+        return appService.upsertPackage(travelPackage);
+    }
+
+    @DeleteMapping("/admin/catalog/packages/{slug}")
+    public Map<String, Boolean> deletePackage(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String slug
+    ) {
+        appService.requireAdminMutation(authorization);
+        appService.deletePackage(slug);
+        return Map.of("ok", true);
+    }
+
+    private String tripPlanRateKey(HttpServletRequest http, String authorization) {
+        if (authorization != null && !authorization.isBlank()) {
+            try {
+                GuestUserRecord user = appService.accounts().requireGuest(authorization);
+                return "user:" + user.id();
+            } catch (ApiException ignored) {
+                // Expired or invalid session — fall back to IP rate key.
+            }
+        }
+        return clientKey(http);
     }
 
     private static String clientKey(HttpServletRequest http) {
@@ -346,7 +446,12 @@ public class ApiController {
             String forwarded = http.getHeader("X-Forwarded-For");
             if (forwarded != null && !forwarded.isBlank()) {
                 String[] hops = forwarded.split(",");
-                return hops[hops.length - 1].trim();
+                for (String hop : hops) {
+                    String candidate = hop.trim();
+                    if (!candidate.isEmpty()) {
+                        return candidate;
+                    }
+                }
             }
         }
         return http.getRemoteAddr();
