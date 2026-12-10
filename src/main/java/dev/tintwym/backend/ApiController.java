@@ -55,12 +55,12 @@ public class ApiController {
         @RequestParam(required = false) String checkIn,
         @RequestParam(required = false) String checkOut
     ) {
-        return appService.searchHomestays(guests, minPrice, maxPrice, neighborhood, tag, q, checkIn, checkOut);
+        return appService.publicHomestays(guests, minPrice, maxPrice, neighborhood, tag, q, checkIn, checkOut);
     }
 
     @GetMapping("/homestays/{slug}")
     public Homestay homestay(@PathVariable String slug) {
-        Homestay stay = appService.getHomestay(slug);
+        Homestay stay = appService.publicHomestay(slug);
         if (stay == null) {
             throw new ApiException(404, "Homestay not found");
         }
@@ -243,8 +243,17 @@ public class ApiController {
         @PathVariable String id,
         @Valid @RequestBody BookingStatusRequest request
     ) {
-        appService.requireAdminMutation(authorization);
-        return appService.updateBookingStatus(id, request.status(), request.hostItineraryNotes());
+        AdminContext actor = appService.requireAdmin(authorization);
+        if ("viewer".equals(actor.role())) {
+            throw new ApiException(403, "Read-only admin role");
+        }
+        return appService.updateBookingStatus(
+            actor,
+            id,
+            request.status(),
+            request.hostItineraryNotes(),
+            request.replyChannel()
+        );
     }
 
     @PostMapping("/admin/bookings/{id}/guest-share")
@@ -290,11 +299,24 @@ public class ApiController {
         @PathVariable String id,
         @Valid @RequestBody PointsAdjustRequest request
     ) {
-        appService.requireAdminOwner(authorization);
+        AdminContext actor = appService.requireAdmin(authorization);
+        if (!"owner".equals(actor.role())) {
+            throw new ApiException(403, "Owner role required");
+        }
         appService.accounts().adjustPoints(id, request.delta(), request.reason());
+        appService.recordAudit(actor, "guest.points", "guest", id, "delta=" + request.delta());
         GuestUserRecord user = appService.accounts().findUserById(id);
         if (user == null) throw new ApiException(404, "Guest not found");
         return appService.accounts().profile(user);
+    }
+
+    @GetMapping("/admin/audit-log")
+    public List<AdminAuditEntry> adminAuditLog(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @RequestParam(defaultValue = "50") int limit
+    ) {
+        appService.requireAdmin(authorization);
+        return appService.auditLog(limit);
     }
 
     @GetMapping("/admin/redemptions")
@@ -327,8 +349,8 @@ public class ApiController {
         @RequestHeader(value = "Authorization", required = false) String authorization,
         @Valid @RequestBody CalendarBlockRequest request
     ) {
-        appService.requireAdminMutation(authorization);
-        return appService.createCalendarBlock(request);
+        AdminContext actor = requireMutation(authorization);
+        return appService.createCalendarBlock(actor, request);
     }
 
     @PatchMapping("/admin/calendar-blocks/{id}")
@@ -337,8 +359,8 @@ public class ApiController {
         @PathVariable String id,
         @Valid @RequestBody CalendarBlockRequest request
     ) {
-        appService.requireAdminMutation(authorization);
-        return appService.updateCalendarBlock(id, request);
+        AdminContext actor = requireMutation(authorization);
+        return appService.updateCalendarBlock(actor, id, request);
     }
 
     @DeleteMapping("/admin/calendar-blocks/{id}")
@@ -346,8 +368,56 @@ public class ApiController {
         @RequestHeader(value = "Authorization", required = false) String authorization,
         @PathVariable String id
     ) {
-        appService.requireAdminMutation(authorization);
-        appService.deleteCalendarBlock(id);
+        AdminContext actor = requireMutation(authorization);
+        appService.deleteCalendarBlock(actor, id);
+        return Map.of("ok", true);
+    }
+
+    @GetMapping("/admin/stay-reviews")
+    public List<AdminStayReview> adminStayReviews(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @RequestParam(required = false) String slug
+    ) {
+        appService.requireAdmin(authorization);
+        return appService.listStayReviewsAdmin(slug);
+    }
+
+    @PostMapping("/admin/stay-reviews")
+    public ModeratedStayReview createStayReview(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @Valid @RequestBody StayReviewUpsertRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.createStayReview(actor, request);
+    }
+
+    @PatchMapping("/admin/stay-reviews/{id}")
+    public ModeratedStayReview updateStayReview(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody StayReviewUpsertRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.updateStayReview(actor, id, request);
+    }
+
+    @PatchMapping("/admin/stay-reviews/{id}/published")
+    public ModeratedStayReview publishStayReview(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody StayReviewPublishRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.setStayReviewPublished(actor, id, request.published());
+    }
+
+    @DeleteMapping("/admin/stay-reviews/{id}")
+    public Map<String, Boolean> deleteStayReview(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        appService.deleteStayReview(actor, id);
         return Map.of("ok", true);
     }
 
@@ -372,9 +442,9 @@ public class ApiController {
         @PathVariable String slug,
         @Valid @RequestBody Tour tour
     ) {
-        appService.requireAdminMutation(authorization);
+        AdminContext actor = requireMutation(authorization);
         if (!slug.equals(tour.slug())) throw new ApiException(400, "Slug mismatch");
-        return appService.upsertTour(tour);
+        return appService.upsertTour(actor, tour);
     }
 
     @DeleteMapping("/admin/catalog/tours/{slug}")
@@ -382,8 +452,8 @@ public class ApiController {
         @RequestHeader(value = "Authorization", required = false) String authorization,
         @PathVariable String slug
     ) {
-        appService.requireAdminMutation(authorization);
-        appService.deleteTour(slug);
+        AdminContext actor = requireMutation(authorization);
+        appService.deleteTour(actor, slug);
         return Map.of("ok", true);
     }
 
@@ -393,9 +463,9 @@ public class ApiController {
         @PathVariable String slug,
         @Valid @RequestBody Homestay stay
     ) {
-        appService.requireAdminMutation(authorization);
+        AdminContext actor = requireMutation(authorization);
         if (!slug.equals(stay.slug())) throw new ApiException(400, "Slug mismatch");
-        return appService.upsertHomestay(stay);
+        return appService.upsertHomestay(actor, stay);
     }
 
     @DeleteMapping("/admin/catalog/homestays/{slug}")
@@ -403,8 +473,8 @@ public class ApiController {
         @RequestHeader(value = "Authorization", required = false) String authorization,
         @PathVariable String slug
     ) {
-        appService.requireAdminMutation(authorization);
-        appService.deleteHomestay(slug);
+        AdminContext actor = requireMutation(authorization);
+        appService.deleteHomestay(actor, slug);
         return Map.of("ok", true);
     }
 
@@ -414,9 +484,9 @@ public class ApiController {
         @PathVariable String slug,
         @Valid @RequestBody TravelPackage travelPackage
     ) {
-        appService.requireAdminMutation(authorization);
+        AdminContext actor = requireMutation(authorization);
         if (!slug.equals(travelPackage.slug())) throw new ApiException(400, "Slug mismatch");
-        return appService.upsertPackage(travelPackage);
+        return appService.upsertPackage(actor, travelPackage);
     }
 
     @DeleteMapping("/admin/catalog/packages/{slug}")
@@ -424,9 +494,17 @@ public class ApiController {
         @RequestHeader(value = "Authorization", required = false) String authorization,
         @PathVariable String slug
     ) {
-        appService.requireAdminMutation(authorization);
-        appService.deletePackage(slug);
+        AdminContext actor = requireMutation(authorization);
+        appService.deletePackage(actor, slug);
         return Map.of("ok", true);
+    }
+
+    private AdminContext requireMutation(String authorization) {
+        AdminContext context = appService.requireAdmin(authorization);
+        if ("viewer".equals(context.role())) {
+            throw new ApiException(403, "Read-only admin role");
+        }
+        return context;
     }
 
     private String tripPlanRateKey(HttpServletRequest http, String authorization) {

@@ -23,6 +23,9 @@ public class AppService {
     private final List<BookingInquiry> bookings = new CopyOnWriteArrayList<>();
     private final List<TripPlanResponse> tripPlans = new CopyOnWriteArrayList<>();
     private final List<CalendarBlock> calendarBlocks = new CopyOnWriteArrayList<>();
+    private final List<ModeratedStayReview> moderatedStayReviews = new CopyOnWriteArrayList<>();
+    private static final int AUDIT_MEMORY_CAP = 500;
+    private final List<AdminAuditEntry> auditEntries = new CopyOnWriteArrayList<>();
     private final DatabaseStore databaseStore;
     private final GeminiTripPlanner geminiTripPlanner;
     private final RateLimiter rateLimiter;
@@ -179,7 +182,7 @@ public class AppService {
         if (request.website() != null && !request.website().isBlank()) {
             return new BookingInquiry(
                 id, "", "", null, request.interest(), null, request.checkIn(), request.checkOut(), request.guests(),
-                null, now, "new", now, null, null, null, null, null, null
+                null, now, "new", now, null, null, null, null, null, null, null, null
             );
         }
 
@@ -217,6 +220,8 @@ public class AppService {
             redemption == null ? null : redemption.id(),
             discountUsd,
             null,
+            null,
+            null,
             null
         );
         bookings.add(0, inquiry);
@@ -228,7 +233,50 @@ public class AppService {
         return inquiry;
     }
 
-    public synchronized BookingInquiry updateBookingStatus(String id, String status, String hostItineraryNotes) {
+    public void recordAudit(AdminContext actor, String action, String entityType, String entityId, @Nullable String detail) {
+        if (actor == null) return;
+        String now = Instant.now().toString();
+        AdminAuditEntry entry = new AdminAuditEntry(
+            "aud_" + Instant.now().toEpochMilli() + "_" + Integer.toHexString(ThreadLocalRandom.current().nextInt(0x1000, 0xffff)),
+            actor.email() == null || actor.email().isBlank() ? actor.adminId() : actor.email(),
+            actor.role(),
+            action,
+            entityType,
+            entityId,
+            detail,
+            now
+        );
+        auditEntries.add(0, entry);
+        while (auditEntries.size() > AUDIT_MEMORY_CAP) {
+            auditEntries.remove(auditEntries.size() - 1);
+        }
+        if (databaseStore.isReady()) {
+            databaseStore.saveAuditEntry(entry);
+        }
+    }
+
+    public void recordAudit(AdminContext actor, String action, String entityType, String entityId) {
+        recordAudit(actor, action, entityType, entityId, null);
+    }
+
+    public List<AdminAuditEntry> auditLog(int limit) {
+        int cap = Math.min(Math.max(limit, 1), 200);
+        if (databaseStore.isReady()) {
+            List<AdminAuditEntry> db = databaseStore.listAuditEntries(cap);
+            if (!db.isEmpty()) {
+                return db;
+            }
+        }
+        return auditEntries.stream().limit(cap).toList();
+    }
+
+    public synchronized BookingInquiry updateBookingStatus(
+        AdminContext actor,
+        String id,
+        String status,
+        String hostItineraryNotes,
+        String replyChannel
+    ) {
         String next = status.trim().toLowerCase(Locale.ROOT);
         if (!BookingInquiry.STATUSES.contains(next)) {
             throw new ApiException(400, "Invalid status");
@@ -249,9 +297,19 @@ public class AppService {
                 }
             }
         }
-        BookingInquiry updated = current.withStatus(next, Instant.now().toString());
+        String now = Instant.now().toString();
+        BookingInquiry updated = current.withStatus(next, now);
         if (hostItineraryNotes != null) {
             updated = updated.withHostItineraryNotes(trimToNull(hostItineraryNotes));
+        }
+        String channel = trimToNull(replyChannel);
+        if ("replied".equals(next)) {
+            updated = updated.withReplyActivity(now, channel != null ? channel : "mark");
+        } else if (channel != null) {
+            updated = updated.withReplyActivity(now, channel);
+            if ("new".equals(current.statusOrNew())) {
+                updated = updated.withStatus("replied", now);
+            }
         }
         if ("confirmed".equals(next) && !"confirmed".equals(current.statusOrNew())) {
             accountService.awardForConfirmedBooking(updated);
@@ -263,6 +321,10 @@ public class AppService {
         bookings.replaceAll(item -> item.id().equals(id) ? finalUpdated : item);
         if (databaseStore.isReady() && !databaseStore.updateBooking(finalUpdated)) {
             throw new ApiException(503, "Could not update booking. Please try again.");
+        }
+        String prevStatus = current.statusOrNew();
+        if (!next.equals(prevStatus)) {
+            recordAudit(actor, "booking.status", "booking", id, prevStatus + "→" + next);
         }
         return finalUpdated;
     }
@@ -284,7 +346,276 @@ public class AppService {
         if (getHomestay(slug) == null) {
             throw new ApiException(404, "Homestay not found");
         }
-        return CatalogData.reviews().getOrDefault(slug, List.of());
+        return moderatedReviews(slug);
+    }
+
+    public Homestay publicHomestay(String slug) {
+        Homestay stay = getHomestay(slug);
+        return stay == null ? null : guestHomestayView(stay);
+    }
+
+    public List<Homestay> publicHomestays(
+        @Nullable Integer guests,
+        @Nullable Integer minPrice,
+        @Nullable Integer maxPrice,
+        @Nullable String neighborhood,
+        @Nullable String tag,
+        @Nullable String q,
+        @Nullable String checkIn,
+        @Nullable String checkOut
+    ) {
+        return searchHomestays(guests, minPrice, maxPrice, neighborhood, tag, q, checkIn, checkOut)
+            .stream()
+            .map(this::guestHomestayView)
+            .toList();
+    }
+
+    private List<Review> moderatedReviews(String slug) {
+        return listModeratedStayReviews(slug).stream()
+            .filter(ModeratedStayReview::published)
+            .map(this::toGuestReview)
+            .sorted(Comparator.comparing(Review::date).reversed())
+            .toList();
+    }
+
+    private Review toGuestReview(ModeratedStayReview review) {
+        return new Review(
+            review.name(),
+            review.country(),
+            review.date(),
+            review.rating(),
+            review.text(),
+            "moderated"
+        );
+    }
+
+    public List<AdminStayReview> listStayReviewsAdmin(@Nullable String slug) {
+        String slugKey = slug == null ? null : slug.trim();
+        List<AdminStayReview> rows = new ArrayList<>();
+        CatalogData.reviews().forEach((staySlug, samples) -> {
+            if (slugKey != null && !slugKey.isBlank() && !staySlug.equals(slugKey)) {
+                return;
+            }
+            for (int index = 0; index < samples.size(); index++) {
+                Review sample = samples.get(index);
+                rows.add(new AdminStayReview(
+                    "sample:" + staySlug + ":" + index,
+                    staySlug,
+                    sample.name(),
+                    sample.country(),
+                    sample.date(),
+                    sample.rating(),
+                    sample.text(),
+                    false,
+                    "sample",
+                    false,
+                    null
+                ));
+            }
+        });
+        listModeratedStayReviews(slugKey).forEach(review -> rows.add(new AdminStayReview(
+            review.id(),
+            review.slug(),
+            review.name(),
+            review.country(),
+            review.date(),
+            review.rating(),
+            review.text(),
+            review.published(),
+            "moderated",
+            true,
+            review.createdAt()
+        )));
+        rows.sort(Comparator
+            .comparing(AdminStayReview::slug)
+            .thenComparing(item -> "sample".equals(item.source()) ? 0 : 1)
+            .thenComparing(AdminStayReview::date, Comparator.reverseOrder()));
+        return rows;
+    }
+
+    public ModeratedStayReview createStayReview(AdminContext actor, StayReviewUpsertRequest request) {
+        validateStayReviewRequest(request);
+        ModeratedStayReview review = new ModeratedStayReview(
+            "rev_" + Instant.now().toEpochMilli() + "_" + Integer.toHexString(ThreadLocalRandom.current().nextInt(0x1000, 0xffff)),
+            request.slug().trim(),
+            request.name().trim(),
+            request.country().trim(),
+            request.date().trim(),
+            request.rating(),
+            normalizeReviewText(request.text()),
+            request.published(),
+            Instant.now().toString()
+        );
+        moderatedStayReviews.add(0, review);
+        if (databaseStore.isReady() && !databaseStore.saveModeratedStayReview(review)) {
+            moderatedStayReviews.removeIf(item -> item.id().equals(review.id()));
+            throw new ApiException(503, "Could not save stay review");
+        }
+        recordAudit(actor, "review.create", "stay_review", review.id(), review.slug());
+        return review;
+    }
+
+    public ModeratedStayReview updateStayReview(AdminContext actor, String id, StayReviewUpsertRequest request) {
+        if (id == null || id.isBlank() || id.startsWith("sample:")) {
+            throw new ApiException(400, "Cannot update sample review");
+        }
+        validateStayReviewRequest(request);
+        ModeratedStayReview existing = listModeratedStayReviews(null).stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElse(null);
+        if (existing == null) throw new ApiException(404, "Stay review not found");
+        ModeratedStayReview updated = new ModeratedStayReview(
+            existing.id(),
+            request.slug().trim(),
+            request.name().trim(),
+            request.country().trim(),
+            request.date().trim(),
+            request.rating(),
+            normalizeReviewText(request.text()),
+            request.published(),
+            existing.createdAt()
+        );
+        moderatedStayReviews.removeIf(item -> item.id().equals(id));
+        moderatedStayReviews.add(0, updated);
+        if (databaseStore.isReady()) {
+            boolean saved = databaseStore.updateModeratedStayReview(updated)
+                || databaseStore.saveModeratedStayReview(updated);
+            if (!saved) {
+                throw new ApiException(503, "Could not update stay review");
+            }
+        }
+        recordAudit(actor, "review.update", "stay_review", id, updated.slug());
+        return updated;
+    }
+
+    public ModeratedStayReview setStayReviewPublished(AdminContext actor, String id, boolean published) {
+        if (id == null || id.isBlank() || id.startsWith("sample:")) {
+            throw new ApiException(400, "Cannot update sample review");
+        }
+        ModeratedStayReview existing = listModeratedStayReviews(null).stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElse(null);
+        if (existing == null) throw new ApiException(404, "Stay review not found");
+        if (existing.published() == published) return existing;
+        ModeratedStayReview updated = new ModeratedStayReview(
+            existing.id(),
+            existing.slug(),
+            existing.name(),
+            existing.country(),
+            existing.date(),
+            existing.rating(),
+            existing.text(),
+            published,
+            existing.createdAt()
+        );
+        moderatedStayReviews.removeIf(item -> item.id().equals(id));
+        moderatedStayReviews.add(0, updated);
+        if (databaseStore.isReady()) {
+            boolean saved = databaseStore.updateModeratedStayReview(updated)
+                || databaseStore.saveModeratedStayReview(updated);
+            if (!saved) {
+                throw new ApiException(503, "Could not update stay review");
+            }
+        }
+        recordAudit(
+            actor,
+            published ? "review.publish" : "review.unpublish",
+            "stay_review",
+            id,
+            updated.slug()
+        );
+        return updated;
+    }
+
+    public void deleteStayReview(AdminContext actor, String id) {
+        if (id == null || id.isBlank() || id.startsWith("sample:")) {
+            throw new ApiException(400, "Cannot delete sample review");
+        }
+        ModeratedStayReview existing = listModeratedStayReviews(null).stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElse(null);
+        if (existing == null) throw new ApiException(404, "Stay review not found");
+        moderatedStayReviews.removeIf(item -> item.id().equals(id));
+        if (databaseStore.isReady()) {
+            databaseStore.deleteModeratedStayReview(id);
+        }
+        recordAudit(actor, "review.delete", "stay_review", id, existing.slug());
+    }
+
+    public List<ModeratedStayReview> listModeratedStayReviews(@Nullable String slug) {
+        List<ModeratedStayReview> db = databaseStore.isReady()
+            ? databaseStore.listModeratedStayReviews(slug)
+            : List.of();
+        List<ModeratedStayReview> mem = moderatedStayReviews.stream()
+            .filter(item -> slug == null || slug.isBlank() || item.slug().equals(slug))
+            .toList();
+        if (db.isEmpty()) return mem;
+        Map<String, ModeratedStayReview> merged = new java.util.LinkedHashMap<>();
+        db.forEach(item -> merged.put(item.id(), item));
+        mem.forEach(item -> merged.putIfAbsent(item.id(), item));
+        return new ArrayList<>(merged.values());
+    }
+
+    private void validateStayReviewRequest(StayReviewUpsertRequest request) {
+        if (getHomestay(request.slug()) == null) {
+            throw new ApiException(404, "Homestay not found");
+        }
+        if (!request.date().matches("\\d{4}-\\d{2}")) {
+            throw new ApiException(400, "Date must be YYYY-MM");
+        }
+        LocalizedString text = normalizeReviewText(request.text());
+        boolean hasText = (text.en() != null && !text.en().isBlank())
+            || (text.my() != null && !text.my().isBlank());
+        if (!hasText) {
+            throw new ApiException(400, "Review text required in at least one language");
+        }
+    }
+
+    private LocalizedString normalizeReviewText(LocalizedString text) {
+        if (text == null) return new LocalizedString("", "");
+        return new LocalizedString(
+            text.en() == null ? "" : text.en().trim(),
+            text.my() == null ? "" : text.my().trim()
+        );
+    }
+
+    private Homestay guestHomestayView(Homestay stay) {
+        Homestay enriched = enrichHomestay(stay);
+        List<Review> moderated = moderatedReviews(stay.slug());
+        double rating = 0;
+        int reviewCount = moderated.size();
+        if (reviewCount > 0) {
+            rating = moderated.stream().mapToInt(Review::rating).average().orElse(0);
+            rating = Math.round(rating * 100.0) / 100.0;
+        }
+        return new Homestay(
+            enriched.slug(),
+            enriched.title(),
+            enriched.city(),
+            enriched.neighborhood(),
+            enriched.summary(),
+            enriched.nightsHint(),
+            enriched.priceFromUsd(),
+            enriched.maxGuests(),
+            enriched.bedrooms(),
+            enriched.beds(),
+            enriched.bathrooms(),
+            enriched.propertyType(),
+            enriched.lat(),
+            enriched.lng(),
+            enriched.image(),
+            enriched.imageAlt(),
+            enriched.photos(),
+            rating,
+            reviewCount,
+            enriched.amenities(),
+            enriched.tags(),
+            enriched.hostNotes(),
+            enriched.gettingHere()
+        );
     }
 
     public void checkTripPlanRate(String clientKey) {
@@ -691,7 +1022,7 @@ public class AppService {
             .toList();
     }
 
-    public CalendarBlock createCalendarBlock(CalendarBlockRequest request) {
+    public CalendarBlock createCalendarBlock(AdminContext actor, CalendarBlockRequest request) {
         validateDateRange(request.start(), request.end());
         if (getHomestay(request.slug()) == null) throw new ApiException(404, "Homestay not found");
         CalendarBlock block = new CalendarBlock(
@@ -707,10 +1038,11 @@ public class AppService {
             calendarBlocks.removeIf(item -> item.id().equals(block.id()));
             throw new ApiException(503, "Could not save calendar block");
         }
+        recordAudit(actor, "calendar.create", "calendar_block", block.id(), block.slug());
         return block;
     }
 
-    public CalendarBlock updateCalendarBlock(String id, CalendarBlockRequest request) {
+    public CalendarBlock updateCalendarBlock(AdminContext actor, String id, CalendarBlockRequest request) {
         validateDateRange(request.start(), request.end());
         if (getHomestay(request.slug()) == null) throw new ApiException(404, "Homestay not found");
         CalendarBlock existing = listCalendarBlocks(null).stream()
@@ -735,14 +1067,16 @@ public class AppService {
                 throw new ApiException(503, "Could not update calendar block");
             }
         }
+        recordAudit(actor, "calendar.update", "calendar_block", id, updated.slug());
         return updated;
     }
 
-    public void deleteCalendarBlock(String id) {
+    public void deleteCalendarBlock(AdminContext actor, String id) {
         calendarBlocks.removeIf(item -> item.id().equals(id));
         if (databaseStore.isReady() && !databaseStore.deleteCalendarBlock(id)) {
             // memory-only delete is fine when DB miss
         }
+        recordAudit(actor, "calendar.delete", "calendar_block", id);
     }
 
     public void deleteBooking(String id) {
@@ -765,35 +1099,39 @@ public class AppService {
         return new ArrayList<>(merged.values());
     }
 
-    public Tour upsertTour(Tour tour) {
+    public Tour upsertTour(AdminContext actor, Tour tour) {
         if (tour == null || tour.slug() == null || tour.slug().isBlank()) {
             throw new ApiException(400, "Tour slug required");
         }
         if (databaseStore.isReady() && !databaseStore.saveCatalogTour(tour)) {
             throw new ApiException(503, "Could not save tour");
         }
+        recordAudit(actor, "catalog.upsert", "tour", tour.slug());
         return tour;
     }
 
-    public void deleteTour(String slug) {
+    public void deleteTour(AdminContext actor, String slug) {
         if (databaseStore.isReady()) databaseStore.deleteCatalogTour(slug);
+        recordAudit(actor, "catalog.delete", "tour", slug);
     }
 
-    public Homestay upsertHomestay(Homestay stay) {
+    public Homestay upsertHomestay(AdminContext actor, Homestay stay) {
         if (stay == null || stay.slug() == null || stay.slug().isBlank()) {
             throw new ApiException(400, "Homestay slug required");
         }
         if (databaseStore.isReady() && !databaseStore.saveCatalogHomestay(stay)) {
             throw new ApiException(503, "Could not save homestay");
         }
+        recordAudit(actor, "catalog.upsert", "homestay", stay.slug());
         return stay;
     }
 
-    public void deleteHomestay(String slug) {
+    public void deleteHomestay(AdminContext actor, String slug) {
         if (databaseStore.isReady()) databaseStore.deleteCatalogHomestay(slug);
+        recordAudit(actor, "catalog.delete", "homestay", slug);
     }
 
-    public TravelPackage upsertPackage(TravelPackage travelPackage) {
+    public TravelPackage upsertPackage(AdminContext actor, TravelPackage travelPackage) {
         if (travelPackage.slug() == null || travelPackage.slug().isBlank()) {
             throw new ApiException(400, "Package slug required");
         }
@@ -801,11 +1139,13 @@ public class AppService {
         if (databaseStore.isReady() && !databaseStore.saveCatalogPackage(travelPackage)) {
             throw new ApiException(500, "Could not save package");
         }
+        recordAudit(actor, "catalog.upsert", "package", travelPackage.slug());
         return travelPackage;
     }
 
-    public void deletePackage(String slug) {
+    public void deletePackage(AdminContext actor, String slug) {
         if (databaseStore.isReady()) databaseStore.deleteCatalogPackage(slug);
+        recordAudit(actor, "catalog.delete", "package", slug);
     }
 
     private List<Tour> mergeTours() {

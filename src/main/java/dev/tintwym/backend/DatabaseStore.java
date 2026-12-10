@@ -150,6 +150,14 @@ public class DatabaseStore {
                     )
                     """);
                 statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS stay_reviews (
+                      id TEXT PRIMARY KEY,
+                      payload JSONB NOT NULL,
+                      slug TEXT NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS admin_users (
                       id TEXT PRIMARY KEY,
                       payload JSONB NOT NULL,
@@ -183,6 +191,13 @@ public class DatabaseStore {
                       token TEXT PRIMARY KEY,
                       user_id TEXT NOT NULL,
                       expires_at TIMESTAMPTZ NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS admin_audit_log (
+                      id TEXT PRIMARY KEY,
+                      payload JSONB NOT NULL,
                       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                     )
                     """);
@@ -870,6 +885,68 @@ public class DatabaseStore {
         }
     }
 
+    public boolean saveModeratedStayReview(ModeratedStayReview review) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO stay_reviews (id, payload, slug, created_at) VALUES (?, CAST(? AS jsonb), ?, ?::timestamptz) ON CONFLICT (id) DO NOTHING"
+        )) {
+            statement.setString(1, review.id());
+            statement.setString(2, objectMapper.writeValueAsString(review));
+            statement.setString(3, review.slug());
+            statement.setString(4, review.createdAt());
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            return false;
+        }
+    }
+
+    public boolean updateModeratedStayReview(ModeratedStayReview review) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "UPDATE stay_reviews SET payload = CAST(? AS jsonb), slug = ? WHERE id = ?"
+        )) {
+            statement.setString(1, objectMapper.writeValueAsString(review));
+            statement.setString(2, review.slug());
+            statement.setString(3, review.id());
+            return statement.executeUpdate() > 0;
+        } catch (Exception exception) {
+            System.err.println("[db] stay review update failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public boolean deleteModeratedStayReview(String id) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "DELETE FROM stay_reviews WHERE id = ?"
+        )) {
+            statement.setString(1, id);
+            return statement.executeUpdate() > 0;
+        } catch (Exception exception) {
+            return false;
+        }
+    }
+
+    public List<ModeratedStayReview> listModeratedStayReviews(String slug) {
+        if (!ready) return List.of();
+        String sql = slug == null || slug.isBlank()
+            ? "SELECT payload::text FROM stay_reviews ORDER BY created_at DESC LIMIT 500"
+            : "SELECT payload::text FROM stay_reviews WHERE slug = ? ORDER BY created_at DESC LIMIT 200";
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+            if (slug != null && !slug.isBlank()) statement.setString(1, slug);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<ModeratedStayReview> items = new java.util.ArrayList<>();
+                while (resultSet.next()) {
+                    items.add(objectMapper.readValue(resultSet.getString(1), ModeratedStayReview.class));
+                }
+                return items;
+            }
+        } catch (Exception exception) {
+            return List.of();
+        }
+    }
+
     public boolean saveAdminUser(AdminUserRecord user) {
         if (!ready) return false;
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
@@ -1047,6 +1124,42 @@ public class DatabaseStore {
             }
             return items;
         } catch (Exception exception) {
+            return List.of();
+        }
+    }
+
+    public boolean saveAuditEntry(AdminAuditEntry entry) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO admin_audit_log (id, payload, created_at) VALUES (?, CAST(? AS jsonb), ?::timestamptz)"
+        )) {
+            statement.setString(1, entry.id());
+            statement.setString(2, objectMapper.writeValueAsString(entry));
+            statement.setString(3, entry.createdAt());
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            System.err.println("[db] audit save failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public List<AdminAuditEntry> listAuditEntries(int limit) {
+        if (!ready) return List.of();
+        int cap = Math.min(Math.max(limit, 1), 200);
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT payload::text FROM admin_audit_log ORDER BY created_at DESC LIMIT ?"
+        )) {
+            statement.setInt(1, cap);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<AdminAuditEntry> items = new java.util.ArrayList<>();
+                while (resultSet.next()) {
+                    items.add(objectMapper.readValue(resultSet.getString(1), AdminAuditEntry.class));
+                }
+                return items;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] list audit failed: " + exception.getMessage());
             return List.of();
         }
     }

@@ -106,7 +106,9 @@ record BookingInquiry(
     String redemptionId,
     Integer discountUsd,
     String hostItineraryNotes,
-    String guestShareToken
+    String guestShareToken,
+    String repliedAt,
+    String replyChannel
 ) {
     static final List<String> STATUSES = List.of("new", "replied", "confirmed", "closed");
 
@@ -118,7 +120,7 @@ record BookingInquiry(
         return new BookingInquiry(
             id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
             createdAt, nextStatus, at, userId, pointsAwarded, redemptionId, discountUsd,
-            hostItineraryNotes, guestShareToken
+            hostItineraryNotes, guestShareToken, repliedAt, replyChannel
         );
     }
 
@@ -126,7 +128,7 @@ record BookingInquiry(
         return new BookingInquiry(
             id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
             createdAt, status, updatedAt, userId, points, redemptionId, discountUsd,
-            hostItineraryNotes, guestShareToken
+            hostItineraryNotes, guestShareToken, repliedAt, replyChannel
         );
     }
 
@@ -134,7 +136,7 @@ record BookingInquiry(
         return new BookingInquiry(
             id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
             createdAt, status, updatedAt, nextUserId, pointsAwarded, redemptionId, discountUsd,
-            hostItineraryNotes, guestShareToken
+            hostItineraryNotes, guestShareToken, repliedAt, replyChannel
         );
     }
 
@@ -142,7 +144,7 @@ record BookingInquiry(
         return new BookingInquiry(
             id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
             createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
-            notes, guestShareToken
+            notes, guestShareToken, repliedAt, replyChannel
         );
     }
 
@@ -150,14 +152,23 @@ record BookingInquiry(
         return new BookingInquiry(
             id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
             createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
-            hostItineraryNotes, token
+            hostItineraryNotes, token, repliedAt, replyChannel
+        );
+    }
+
+    BookingInquiry withReplyActivity(String at, String channel) {
+        return new BookingInquiry(
+            id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
+            createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
+            hostItineraryNotes, guestShareToken, at, channel
         );
     }
 }
 
 record BookingStatusRequest(
     @NotBlank String status,
-    @Size(max = 2000) String hostItineraryNotes
+    @Size(max = 2000) String hostItineraryNotes,
+    @Size(max = 32) String replyChannel
 ) {}
 
 record DateRange(String start, String end) {}
@@ -165,6 +176,46 @@ record DateRange(String start, String end) {}
 record Availability(String slug, List<DateRange> booked) {}
 
 record Review(String name, String country, String date, int rating, LocalizedString text, String source) {}
+
+/** Host-moderated stay review stored in DB (not catalog samples). */
+record ModeratedStayReview(
+    String id,
+    String slug,
+    String name,
+    String country,
+    String date,
+    int rating,
+    LocalizedString text,
+    boolean published,
+    String createdAt
+) {}
+
+/** Admin list row: seeded samples (read-only) or mutable moderated reviews. */
+record AdminStayReview(
+    String id,
+    String slug,
+    String name,
+    String country,
+    String date,
+    int rating,
+    LocalizedString text,
+    boolean published,
+    String source,
+    boolean mutable,
+    String createdAt
+) {}
+
+record StayReviewUpsertRequest(
+    @NotBlank String slug,
+    @NotBlank @Size(max = 120) String name,
+    @NotBlank @Size(max = 80) String country,
+    @NotBlank @Size(max = 16) String date,
+    @Min(1) @Max(5) int rating,
+    @NotNull LocalizedString text,
+    boolean published
+) {}
+
+record StayReviewPublishRequest(boolean published) {}
 
 record TripPlanRequest(
     @NotBlank String locale,
@@ -347,3 +398,15 @@ record CatalogHomestayUpsert(@NotNull Homestay homestay) {}
 record CatalogPackageUpsert(@NotNull TravelPackage travelPackage) {}
 
 record VerifyEmailConfirmResponse(boolean ok, boolean emailVerified) {}
+
+/** Append-only admin mutation log (status, points, catalog, calendar). */
+record AdminAuditEntry(
+    String id,
+    String adminEmail,
+    String adminRole,
+    String action,
+    String entityType,
+    String entityId,
+    String detail,
+    String createdAt
+) {}

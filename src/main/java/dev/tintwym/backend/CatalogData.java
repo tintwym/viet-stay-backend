@@ -36,6 +36,21 @@ final class CatalogData {
                         new ItineraryBlock("morning", new LocalizedString("Tai Chi & brunch", "တိုင်ချီနှင့် နံနက်စာ"), new LocalizedString("Light stretch on deck, then sail toward the pier.", "လှေပေါ် လေ့ကျင့်ခန်းပေါ့ပေါ့၊ ထို့နောက် ဆိပ်ကမ်းသို့။")),
                         new ItineraryBlock("afternoon", new LocalizedString("Transfer toward Sapa", "ဆာပါဘက်သို့ ခရီး"), new LocalizedString("Scenic drive into the Hoàng Liên mountains.", "ဟွမ်လျန်တောင်တန်းသို့ ရှုခင်းလမ်း။")),
                         new ItineraryBlock("evening", new LocalizedString("Sapa town arrival", "ဆာပါမြို့ ရောက်ရှိ"), new LocalizedString("Settle in, short walk to the church square.", "တည်းခိုပြီး ဘုရားရှိခိုးကျောင်းရင်ပြင်သို့ လမ်းတိုလျှောက်။"))
+                    )),
+                    new TourDay(3, new LocalizedString("Terrace villages", "လယ်ကွင်းတောင်ရွာများ"), List.of(
+                        new ItineraryBlock("morning", new LocalizedString("Ta Van walk", "တာဗန်လမ်းလျှောက်"), new LocalizedString("Guide-led hike through rice terraces and Red Dao villages.", "လမ်းညွှန်နှင့်အတူ လယ်ကွင်းနှင့် ရက်ဒါဝ ရွာများကို လျှောက်လှည့်။")),
+                        new ItineraryBlock("afternoon", new LocalizedString("Homestay lunch", "နေအိမ်နေ့လည်စာ"), new LocalizedString("Family table with mountain herbs and smoked pork.", "တောင်ဟင်းအမွေးနှင့် ဝက်အရိုက် ပါသည့် မိသားစုစားပွဲ။")),
+                        new ItineraryBlock("evening", new LocalizedString("Quiet mountain night", "တောင်ညတိတ်"), new LocalizedString("Early night for tomorrow’s road back toward the coast.", "မနက်ဖြန် ကမ်းရိုးတန်းသို့ ပြန်ခရီးအတွက် စောစေး အိပ်။"))
+                    )),
+                    new TourDay(4, new LocalizedString("Fansipan views", "ဖန်ဆီပန်မျှော်ကြည့်"), List.of(
+                        new ItineraryBlock("morning", new LocalizedString("Cable car or valley drive", "ကြည်ခွင် သို့မဟုတ် ချစ်ကြိုး"), new LocalizedString("Weather-dependent option for panorama or Cat Cat village loop.", "ရာသီလိုက် ရှုခင်း သို့မဟုတ် ကတ်ကတ်ရွာ လှည့်ပတ်။")),
+                        new ItineraryBlock("afternoon", new LocalizedString("Descent toward coast", "ကမ်းသို့ ဆင်းခရီး"), new LocalizedString("Long scenic drive with stops for coffee and photos.", "ကော်ဖီနှင့် ဓာတ်ပုံရပ်နားမှု ပါသည့် ရှုခင်းလမ်း။")),
+                        new ItineraryBlock("evening", new LocalizedString("Overnight in transit town", "ခရီးကြား တည်းခို"), new LocalizedString("Rest stop overnight before Da Nang homestay handoff.", "ဒါနန်းနေအိမ်သို့ မပြောင်းမီ ခရီးကြား တစ်ည အိပ်။"))
+                    )),
+                    new TourDay(5, new LocalizedString("Da Nang arrival", "ဒါနန်းရောက်ရှိ"), List.of(
+                        new ItineraryBlock("morning", new LocalizedString("Final transfer", "နောက်ဆုံးယာဉ်"), new LocalizedString("Continue to Da Nang or airport drop-off.", "ဒါနန်းမြို့ သို့မဟုတ် လေဆိပ်သို့ ဆက်သွားပါ။")),
+                        new ItineraryBlock("afternoon", new LocalizedString("Homestay check-in", "နေအိမ် check-in"), new LocalizedString("Beach loft welcome and orientation from your host.", "ကမ်းခြေလော့ဖ် အိမ်ရှင်မှ နှုတ်ဆက်လက်ခံခြင်း။")),
+                        new ItineraryBlock("evening", new LocalizedString("My Khe sunset", "မီခေနေဝင်"), new LocalizedString("Unstructured sand walk — trip winds down on your pace.", "သဲသာပြင်လျှောက် — သင့်အချိန်နှင့်အမျှ ခရီးပိတ်ပါ။"))
                     ))
                 )
             ),
@@ -65,6 +80,16 @@ final class CatalogData {
                     new TourDay(2, new LocalizedString("Countryside & kitchen", "ကျေးလက်နှင့် မီးဖိုချောင်"), List.of(
                         new ItineraryBlock("morning", new LocalizedString("Bike the lagoon", "ရေအိုင်ဘေး စက်ဘီး"), new LocalizedString("Quiet lanes through Tra Que herb gardens.", "ထရာကွေ့ ဟင်းသီးဟင်းရွက်ဥယျာဉ်များသို့ လမ်းငြိမ်။")),
                         new ItineraryBlock("afternoon", new LocalizedString("Cooking class", "ချက်ပြုတ်သင်တန်း"), new LocalizedString("Market shop, then cook cao lầu and fresh rolls.", "ဈေးဝယ်ပြီး ကောင်လော်နှင့် လတ်ဆတ်လိပ်စားချက်။"))
+                    )),
+                    new TourDay(3, new LocalizedString("Hue imperial day", "ဟွေနန်းတော်နေ့"), List.of(
+                        new ItineraryBlock("morning", new LocalizedString("Drive to Hue", "ဟွေသို့ ခရီး"), new LocalizedString("Scenic Hai Van Pass or coastal highway with photo stops.", "ဟိုက်ဗန်လမ်း သို့မဟုတ် ကမ်းရိုးတန်းလမ်းဖြင့် ရှုခင်းရပ်နားမှုများ။")),
+                        new ItineraryBlock("afternoon", new LocalizedString("Citadel & mausoleum", "နန်းတော်နှင့် သင်္ချိုင်းဂူ"), new LocalizedString("Guided walk through the Imperial City walls and gardens.", "နန်းတော်မြို့ရိုးနှင့် ဥယျာဉ်များကို လမ်းညွှန်နှင့်လျှောက်လှည့်။")),
+                        new ItineraryBlock("evening", new LocalizedString("Perfume River dusk", "သပြေမြစ်နေ့ခင်း"), new LocalizedString("Return toward Hoi An or overnight in Hue old quarter — your driver handles timing.", "ဟွိုင်အန်ပြန်သို့ သို့မဟုတ် ဟွေမြို့ဟောင်း တည်းခို — ယာဉ်မောင်းက အချိန်ညှိပေးသည်။"))
+                    )),
+                    new TourDay(4, new LocalizedString("Tailor time & slow farewell", "အထည်ချုပ်နှင့် ဖြည်းဖြည်းနှုတ်ဆက်"), List.of(
+                        new ItineraryBlock("morning", new LocalizedString("Fitting session", "အထည်ချုပ်ဝတ်စုံ"), new LocalizedString("Final tailor measurements or ao dai pickup in old town.", "နောက်ဆုံး ချုပ်ယူမှု သို့မဟုတ် အိုင်ဝတ်စုံ လက်ခံခြင်း။")),
+                        new ItineraryBlock("afternoon", new LocalizedString("Thu Bon café afternoon", "သူဘွန်ကော်ဖီနေ့လည်"), new LocalizedString("Unhurried riverside time before Da Nang transfer or departure.", "ဒါနန်းသို့ မပြောင်းမီ မြစ်ကမ်းဘေး အေးဆေးချိန်။")),
+                        new ItineraryBlock("evening", new LocalizedString("Handoff to Da Nang", "ဒါနန်းသို့ ပို့ဆောင်"), new LocalizedString("Private transfer to airport or your homestay check-in.", "လေဆိပ် သို့မဟုတ် နေအိမ် check-in သို့ ပြေးတီးပို့ဆောင်။"))
                     ))
                 )
             ),
@@ -185,7 +210,7 @@ final class CatalogData {
                 16.0439, 108.1990,
                 "/images/stays/airport-1.jpg",
                 new LocalizedString("Compact modern studio for airport transit nights", "လေဆိပ်အသွားအပြန်အတွက် ကျစ်လစ်ခေတ်မီ စတူဒီယို"),
-                List.of("/images/stays/airport-1.jpg", "/images/stays/airport-2.jpg", "/images/stays/non-nuoc-3.jpg"),
+                List.of("/images/stays/airport-1.jpg", "/images/stays/airport-2.jpg"),
                 4.62, 58,
                 List.of(
                     new LocalizedString("Air conditioning", "လေအေးပေးစက်"),
@@ -261,7 +286,7 @@ final class CatalogData {
                 16.0541, 108.2442,
                 "/images/stays/an-thuong-1.jpg",
                 new LocalizedString("Cozy private room above An Thuong cafe streets", "အန်ထွောင်ကော်ဖီလမ်းပေါ် သက်တောင့်သက်သာ အခန်း"),
-                List.of("/images/stays/an-thuong-1.jpg", "/images/stays/an-thuong-2.jpg", "/images/stays/my-khe-2.jpg"),
+                List.of("/images/stays/an-thuong-1.jpg", "/images/stays/an-thuong-2.jpg"),
                 4.55, 74,
                 List.of(
                     new LocalizedString("Air conditioning", "လေအေးပေးစက်"),
@@ -318,7 +343,7 @@ final class CatalogData {
                     "“We wanted Ha Long without rushing back to Hanoi every night.”",
                     "“ဟာနွေးသို့ ညတိုင်း မပြန်ဘဲ ဟာလောင်ကို ခံစားချင်ခဲ့သည်။”"
                 ),
-                3,
+                4,
                 5,
                 1180,
                 "/images/ha-long.jpg",
@@ -365,26 +390,25 @@ final class CatalogData {
                 new LocalizedString("Son Tra slow ridge", "ဆွန်ထရာ ဖြည်းဖြည်းတောင်စောင်း"),
                 new LocalizedString("Da Nang peninsula", "ဒါနန်းကျွန်းဆွယ်"),
                 new LocalizedString(
-                    "Mekong delta slow days paired with a garden house on Son Tra — orchards and floating markets, then mountain air and family dinners.",
-                    "မဲခေါင်ဖြည်းဖြည်းခရီးနှင့် ဆွန်ထရာဥယျာဉ်အိမ် — သစ်သီးခြံနှင့် ရေပေါ်ဈေး၊ ထို့နောက် တောင်လေနှင့် မိသားစုညစာ။"
+                    "Four slow days on Son Tra peninsula — forest viewpoints, beach sunsets, and a hillside garden house with family suppers.",
+                    "ဆွန်ထရာကျွန်းဆွယ်တွင် ဖြည်းဖြည်းလေး လေးရက် — တောရှုခင်း၊ ကမ်းနေဝင်၊ မိသားစုညစာပါ တောင်စောင်း ဥယျာဉ်အိမ်။"
                 ),
                 new LocalizedString(
                     "“Trade one busy city night for langurs at dawn.”",
                     "“မြို့လယ်ညတစ်ပါးကို နံနက်မိုးလင်းရာ မျောက်များနှင့် လဲလဲမယ်။”"
                 ),
-                4,
                 3,
+                4,
                 620,
                 "/images/stays/son-tra-1.jpg",
                 new LocalizedString("Garden house on the Son Tra hillside", "ဆွန်ထရာတောင်စောင်းရှိ ဥယျာဉ်အိမ်"),
                 List.of(
-                    new PackageItem("tour", "mekong-delta-slow"),
                     new PackageItem("homestay", "son-tra-garden-house")
                 ),
                 List.of(
-                    new LocalizedString("Delta floating market morning on tour", "ခရီးစဉ်တွင် မိုးသောက်ရေပေါ်ဈေး"),
-                    new LocalizedString("Peninsula garden house for quiet nights", "တိတ်ဆိတ်သောညများ ဥယျာဉ်အိမ်"),
-                    new LocalizedString("Flexible order — delta or stay first", "အစဉ်လိုက် ပြင်ဆင်နိုင် — ဒေသ သို့မဟုတ် တည်းခိုမှု ဦးစွာ")
+                    new LocalizedString("Private garden house — not a city hotel", "ကိုယ်ပိုင်ဥယျာဉ်အိမ် — မြို့ဟိုတယ်မဟုတ်"),
+                    new LocalizedString("Peninsula driving tips and quiet lanes mapped by host", "ယာဉ်မောင်း အကြံပြုချက်နှင့် တိတ်ဆိတ်လမ်း မျက်မြင်ပုံ"),
+                    new LocalizedString("Optional add-on tours from Da Nang on request", "တောင်းဆိုပါက ဒါနန်းမှ ချိတ်ဆက်ခရီးများ")
                 )
             )
         );
