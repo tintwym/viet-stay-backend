@@ -44,6 +44,11 @@ public class ApiController {
         return tour;
     }
 
+    @GetMapping("/tours/{slug}/departures")
+    public List<TourDeparturePublic> tourDepartures(@PathVariable String slug) {
+        return appService.publicTourDepartures(slug);
+    }
+
     @GetMapping("/homestays")
     public List<Homestay> homestays(
         @RequestParam(required = false) Integer guests,
@@ -370,6 +375,45 @@ public class ApiController {
     ) {
         AdminContext actor = requireMutation(authorization);
         appService.deleteCalendarBlock(actor, id);
+        return Map.of("ok", true);
+    }
+
+    @GetMapping("/admin/tour-departures")
+    public List<TourDepartureAdmin> adminTourDepartures(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @RequestParam(required = false) String tourSlug,
+        @RequestParam(defaultValue = "false") boolean includePast
+    ) {
+        appService.requireAdmin(authorization);
+        return appService.listTourDeparturesAdmin(tourSlug, includePast);
+    }
+
+    @PostMapping("/admin/tour-departures")
+    public TourDepartureAdmin createTourDeparture(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @Valid @RequestBody TourDepartureRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.createTourDeparture(actor, request);
+    }
+
+    @PatchMapping("/admin/tour-departures/{id}")
+    public TourDepartureAdmin updateTourDeparture(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody TourDepartureRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.updateTourDeparture(actor, id, request);
+    }
+
+    @DeleteMapping("/admin/tour-departures/{id}")
+    public Map<String, Boolean> deleteTourDeparture(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        appService.deleteTourDeparture(actor, id);
         return Map.of("ok", true);
     }
 

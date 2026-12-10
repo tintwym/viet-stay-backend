@@ -68,7 +68,52 @@ record TravelPackage(
     String image,
     LocalizedString imageAlt,
     List<PackageItem> items,
-    List<LocalizedString> highlights
+    List<LocalizedString> highlights,
+  /** When false, guests cannot submit package inquiries. Null means open. */
+    Boolean inquiryOpen,
+  /** Internal note for ops (e.g. needs stay + tour seats). */
+    LocalizedString opsNote
+) {}
+
+record TourDeparture(
+    String id,
+    String tourSlug,
+    String departureDate,
+    int capacity,
+    String notes,
+  /** When set, used instead of inquiry-derived seat counts. */
+    Integer seatsBookedOverride,
+    String createdAt
+) {}
+
+record TourDepartureRequest(
+    @NotBlank String tourSlug,
+    @NotBlank String departureDate,
+    @NotNull @Min(1) @Max(500) Integer capacity,
+    @Size(max = 2000) String notes,
+    @Min(0) Integer seatsBookedOverride
+) {}
+
+record TourDeparturePublic(
+    String id,
+    String departureDate,
+    int capacity,
+    int seatsBooked,
+    int seatsLeft,
+    String notes
+) {}
+
+record TourDepartureAdmin(
+    String id,
+    String tourSlug,
+    String departureDate,
+    int capacity,
+    int seatsBooked,
+    int seatsFromInquiries,
+    int seatsLeft,
+    String notes,
+    Integer seatsBookedOverride,
+    String createdAt
 ) {}
 
 record BookingTarget(String value, String kind, LocalizedString label) {}

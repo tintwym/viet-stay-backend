@@ -8,7 +8,7 @@ services:
       - key: PORT
         value: 10000
       - key: GEMINI_MODEL
-        value: gemini-3.8-flash
+        value: gemini-2.0-flash
       - key: TRUST_PROXY
         value: "true"
       - key: CORS_ORIGIN

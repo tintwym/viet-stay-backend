@@ -11,6 +11,7 @@ import java.sql.Statement;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -148,6 +149,19 @@ public class DatabaseStore {
                       slug TEXT NOT NULL,
                       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                     )
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS tour_departures (
+                      id TEXT PRIMARY KEY,
+                      tour_slug TEXT NOT NULL,
+                      departure_date DATE NOT NULL,
+                      payload JSONB NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE INDEX IF NOT EXISTS idx_tour_departures_slug_date
+                    ON tour_departures (tour_slug, departure_date)
                     """);
                 statement.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS stay_reviews (
@@ -877,6 +891,81 @@ public class DatabaseStore {
                 List<CalendarBlock> items = new java.util.ArrayList<>();
                 while (resultSet.next()) {
                     items.add(objectMapper.readValue(resultSet.getString(1), CalendarBlock.class));
+                }
+                return items;
+            }
+        } catch (Exception exception) {
+            return List.of();
+        }
+    }
+
+    public boolean saveTourDeparture(TourDeparture departure) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO tour_departures (id, tour_slug, departure_date, payload, created_at) VALUES (?, ?, ?::date, CAST(? AS jsonb), ?::timestamptz) ON CONFLICT (id) DO NOTHING"
+        )) {
+            statement.setString(1, departure.id());
+            statement.setString(2, departure.tourSlug());
+            statement.setString(3, departure.departureDate());
+            statement.setString(4, objectMapper.writeValueAsString(departure));
+            statement.setString(5, departure.createdAt());
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            System.err.println("[db] tour departure save failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public boolean updateTourDeparture(TourDeparture departure) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "UPDATE tour_departures SET tour_slug = ?, departure_date = ?::date, payload = CAST(? AS jsonb) WHERE id = ?"
+        )) {
+            statement.setString(1, departure.tourSlug());
+            statement.setString(2, departure.departureDate());
+            statement.setString(3, objectMapper.writeValueAsString(departure));
+            statement.setString(4, departure.id());
+            return statement.executeUpdate() > 0;
+        } catch (Exception exception) {
+            System.err.println("[db] tour departure update failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public boolean deleteTourDeparture(String id) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "DELETE FROM tour_departures WHERE id = ?"
+        )) {
+            statement.setString(1, id);
+            return statement.executeUpdate() > 0;
+        } catch (Exception exception) {
+            return false;
+        }
+    }
+
+    public List<TourDeparture> listTourDepartures(String tourSlug, @Nullable String fromDateInclusive) {
+        if (!ready) return List.of();
+        StringBuilder sql = new StringBuilder("SELECT payload::text FROM tour_departures WHERE 1=1");
+        List<Object> params = new java.util.ArrayList<>();
+        if (tourSlug != null && !tourSlug.isBlank()) {
+            sql.append(" AND tour_slug = ?");
+            params.add(tourSlug);
+        }
+        if (fromDateInclusive != null && !fromDateInclusive.isBlank()) {
+            sql.append(" AND departure_date >= ?::date");
+            params.add(fromDateInclusive);
+        }
+        sql.append(" ORDER BY departure_date ASC, created_at ASC LIMIT 500");
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(sql.toString())) {
+            for (int index = 0; index < params.size(); index++) {
+                statement.setObject(index + 1, params.get(index));
+            }
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<TourDeparture> items = new java.util.ArrayList<>();
+                while (resultSet.next()) {
+                    items.add(objectMapper.readValue(resultSet.getString(1), TourDeparture.class));
                 }
                 return items;
             }

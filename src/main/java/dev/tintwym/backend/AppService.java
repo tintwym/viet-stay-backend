@@ -23,6 +23,7 @@ public class AppService {
     private final List<BookingInquiry> bookings = new CopyOnWriteArrayList<>();
     private final List<TripPlanResponse> tripPlans = new CopyOnWriteArrayList<>();
     private final List<CalendarBlock> calendarBlocks = new CopyOnWriteArrayList<>();
+    private final List<TourDeparture> tourDepartures = new CopyOnWriteArrayList<>();
     private final List<ModeratedStayReview> moderatedStayReviews = new CopyOnWriteArrayList<>();
     private static final int AUDIT_MEMORY_CAP = 500;
     private final List<AdminAuditEntry> auditEntries = new CopyOnWriteArrayList<>();
@@ -129,8 +130,14 @@ public class AppService {
         List<BookingTarget> targets = new ArrayList<>();
         tours().forEach(tour -> targets.add(new BookingTarget("tour:" + tour.slug(), "tour", tour.title())));
         allHomestays().forEach(stay -> targets.add(new BookingTarget("homestay:" + stay.slug(), "homestay", stay.title())));
-        packages().forEach(pkg -> targets.add(new BookingTarget("package:" + pkg.slug(), "package", pkg.title())));
+        packages().stream()
+            .filter(this::packageInquiryOpen)
+            .forEach(pkg -> targets.add(new BookingTarget("package:" + pkg.slug(), "package", pkg.title())));
         return targets;
+    }
+
+    private boolean packageInquiryOpen(TravelPackage pkg) {
+        return pkg == null || pkg.inquiryOpen() == null || Boolean.TRUE.equals(pkg.inquiryOpen());
     }
 
     public List<TravelPackage> packages() {
@@ -164,11 +171,21 @@ public class AppService {
             if (pkg == null) {
                 throw new ApiException(400, "Unknown package selection");
             }
+            if (!packageInquiryOpen(pkg)) {
+                throw new ApiException(409, "This package is not open for inquiries");
+            }
             for (PackageItem item : pkg.items()) {
                 if ("homestay".equals(item.kind()) && overlapsBooked(item.slug(), request.checkIn(), request.checkOut())) {
                     throw new ApiException(409, "Those dates are already booked for a stay in this package");
                 }
+                if ("tour".equals(item.kind())) {
+                    assertTourDepartureCapacity(item.slug(), request.checkIn(), request.guests());
+                }
             }
+        }
+        if (selection != null && selection.startsWith("tour:")) {
+            String slug = selection.substring("tour:".length());
+            assertTourDepartureCapacity(slug, request.checkIn(), request.guests());
         }
 
         GuestUserRecord guest = null;
@@ -1097,6 +1114,183 @@ public class AppService {
         db.forEach(item -> merged.put(item.id(), item));
         mem.forEach(item -> merged.putIfAbsent(item.id(), item));
         return new ArrayList<>(merged.values());
+    }
+
+    public List<TourDeparturePublic> publicTourDepartures(String tourSlug) {
+        if (getTour(tourSlug) == null) throw new ApiException(404, "Tour not found");
+        String today = LocalDate.now().toString();
+        return listTourDeparturesRaw(tourSlug, today).stream()
+            .map(this::toPublicDeparture)
+            .toList();
+    }
+
+    public List<TourDepartureAdmin> listTourDeparturesAdmin(@Nullable String tourSlug, boolean includePast) {
+        String from = includePast ? null : LocalDate.now().toString();
+        return listTourDeparturesRaw(tourSlug, from).stream().map(this::toAdminDeparture).toList();
+    }
+
+    public TourDepartureAdmin createTourDeparture(AdminContext actor, TourDepartureRequest request) {
+        String tourSlug = request.tourSlug().trim();
+        if (getTour(tourSlug) == null) throw new ApiException(404, "Tour not found");
+        validateDepartureDate(request.departureDate());
+        TourDeparture departure = new TourDeparture(
+            "td_" + Instant.now().toEpochMilli() + "_" + Integer.toHexString(ThreadLocalRandom.current().nextInt(0x1000, 0xffff)),
+            tourSlug,
+            request.departureDate().trim(),
+            request.capacity(),
+            trimToNull(request.notes()),
+            request.seatsBookedOverride(),
+            Instant.now().toString()
+        );
+        tourDepartures.add(0, departure);
+        if (databaseStore.isReady() && !databaseStore.saveTourDeparture(departure)) {
+            tourDepartures.removeIf(item -> item.id().equals(departure.id()));
+            throw new ApiException(503, "Could not save tour departure");
+        }
+        recordAudit(actor, "departure.create", "tour_departure", departure.id(), tourSlug + "@" + departure.departureDate());
+        return toAdminDeparture(departure);
+    }
+
+    public TourDepartureAdmin updateTourDeparture(AdminContext actor, String id, TourDepartureRequest request) {
+        validateDepartureDate(request.departureDate());
+        String tourSlug = request.tourSlug().trim();
+        if (getTour(tourSlug) == null) throw new ApiException(404, "Tour not found");
+        TourDeparture existing = listTourDeparturesRaw(null, null).stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElse(null);
+        if (existing == null) throw new ApiException(404, "Tour departure not found");
+        TourDeparture updated = new TourDeparture(
+            existing.id(),
+            tourSlug,
+            request.departureDate().trim(),
+            request.capacity(),
+            trimToNull(request.notes()),
+            request.seatsBookedOverride(),
+            existing.createdAt()
+        );
+        tourDepartures.removeIf(item -> item.id().equals(id));
+        tourDepartures.add(0, updated);
+        if (databaseStore.isReady()) {
+            boolean saved = databaseStore.updateTourDeparture(updated) || databaseStore.saveTourDeparture(updated);
+            if (!saved) throw new ApiException(503, "Could not update tour departure");
+        }
+        recordAudit(actor, "departure.update", "tour_departure", id, tourSlug + "@" + updated.departureDate());
+        return toAdminDeparture(updated);
+    }
+
+    public void deleteTourDeparture(AdminContext actor, String id) {
+        tourDepartures.removeIf(item -> item.id().equals(id));
+        if (databaseStore.isReady()) {
+            databaseStore.deleteTourDeparture(id);
+        }
+        recordAudit(actor, "departure.delete", "tour_departure", id);
+    }
+
+    private List<TourDeparture> listTourDeparturesRaw(@Nullable String tourSlug, @Nullable String fromDateInclusive) {
+        List<TourDeparture> db = databaseStore.isReady()
+            ? databaseStore.listTourDepartures(tourSlug, fromDateInclusive)
+            : List.of();
+        List<TourDeparture> mem = tourDepartures.stream()
+            .filter(item -> tourSlug == null || tourSlug.isBlank() || item.tourSlug().equals(tourSlug))
+            .filter(item -> fromDateInclusive == null || fromDateInclusive.isBlank()
+                || !LocalDate.parse(item.departureDate()).isBefore(LocalDate.parse(fromDateInclusive)))
+            .toList();
+        Map<String, TourDeparture> merged = new java.util.LinkedHashMap<>();
+        db.forEach(item -> merged.put(item.id(), item));
+        mem.forEach(item -> merged.putIfAbsent(item.id(), item));
+        return merged.values().stream()
+            .sorted(Comparator.comparing(TourDeparture::departureDate).thenComparing(TourDeparture::createdAt))
+            .toList();
+    }
+
+    private void validateDepartureDate(String date) {
+        try {
+            LocalDate.parse(date.trim());
+        } catch (Exception exception) {
+            throw new ApiException(400, "Invalid departure date");
+        }
+    }
+
+    private TourDeparturePublic toPublicDeparture(TourDeparture departure) {
+        int seatsFromInquiries = seatsFromInquiries(departure.tourSlug(), departure.departureDate());
+        int seatsBooked = departure.seatsBookedOverride() != null ? departure.seatsBookedOverride() : seatsFromInquiries;
+        int seatsLeft = Math.max(0, departure.capacity() - seatsBooked);
+        return new TourDeparturePublic(
+            departure.id(),
+            departure.departureDate(),
+            departure.capacity(),
+            seatsBooked,
+            seatsLeft,
+            departure.notes()
+        );
+    }
+
+    private TourDepartureAdmin toAdminDeparture(TourDeparture departure) {
+        int seatsFromInquiries = seatsFromInquiries(departure.tourSlug(), departure.departureDate());
+        int seatsBooked = departure.seatsBookedOverride() != null ? departure.seatsBookedOverride() : seatsFromInquiries;
+        int seatsLeft = Math.max(0, departure.capacity() - seatsBooked);
+        return new TourDepartureAdmin(
+            departure.id(),
+            departure.tourSlug(),
+            departure.departureDate(),
+            departure.capacity(),
+            seatsBooked,
+            seatsFromInquiries,
+            seatsLeft,
+            departure.notes(),
+            departure.seatsBookedOverride(),
+            departure.createdAt()
+        );
+    }
+
+    private int seatsFromInquiries(String tourSlug, String departureDate) {
+        return activeSeatBookings().stream()
+            .filter(item -> tourSlug.equals(tourSlugFromBooking(item)) && departureDate.equals(item.checkIn()))
+            .mapToInt(item -> item.guests() == null || item.guests() < 1 ? 1 : item.guests())
+            .sum();
+    }
+
+    private List<BookingInquiry> activeSeatBookings() {
+        return bookings().stream()
+            .filter(item -> {
+                String status = item.statusOrNew();
+                return "new".equals(status) || "replied".equals(status) || "confirmed".equals(status);
+            })
+            .toList();
+    }
+
+    private @Nullable String tourSlugFromBooking(BookingInquiry inquiry) {
+        String selection = inquiry.selection();
+        if (selection == null) return null;
+        if (selection.startsWith("tour:")) {
+            return selection.substring("tour:".length()).trim();
+        }
+        if (selection.startsWith("package:")) {
+            TravelPackage pkg = getPackage(selection.substring("package:".length()).trim());
+            if (pkg == null) return null;
+            return pkg.items().stream()
+                .filter(item -> "tour".equals(item.kind()))
+                .map(PackageItem::slug)
+                .findFirst()
+                .orElse(null);
+        }
+        return null;
+    }
+
+    private void assertTourDepartureCapacity(String tourSlug, String departureDate, @Nullable Integer guests) {
+        if (tourSlug == null || tourSlug.isBlank()) return;
+        validateDepartureDate(departureDate);
+        int party = guests == null || guests < 1 ? 1 : guests;
+        List<TourDeparture> departures = listTourDeparturesRaw(tourSlug, null).stream()
+            .filter(item -> departureDate.equals(item.departureDate()))
+            .toList();
+        if (departures.isEmpty()) return;
+        TourDeparture departure = departures.getFirst();
+        TourDeparturePublic view = toPublicDeparture(departure);
+        if (view.seatsLeft() < party) {
+            throw new ApiException(409, "Not enough seats left for this tour departure");
+        }
     }
 
     public Tour upsertTour(AdminContext actor, Tour tour) {

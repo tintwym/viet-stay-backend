@@ -116,6 +116,197 @@ final class CatalogData {
                         new ItineraryBlock("morning", new LocalizedString("Leave the city", "မြို့မှ ထွက်ခွာ"), new LocalizedString("Highway south, canal town arrival before lunch.", "တောင်ဘက်အဝေးပြေးလမ်း၊ နေ့လည်မတိုင်မီ တူးမြောင်းမြို့သို့ ရောက်ရှိ။")),
                         new ItineraryBlock("afternoon", new LocalizedString("Orchard boat", "သစ်သီးခြံလှေ"), new LocalizedString("Drift past coconut and longan gardens.", "အုန်းနှင့် လုံဂန်ဥယျာဉ်များဘေး လှေစီး။")),
                         new ItineraryBlock("evening", new LocalizedString("Homestay supper", "နေအိမ်ညစာ"), new LocalizedString("Family kitchen, hammocks by the water.", "မိသားစုမီးဖိုချောင်၊ ရေဘေး ဟမ်းမော့။"))
+                    )),
+                    new TourDay(2, new LocalizedString("Floating market dawn", "ရေပေါ်ဈေး မိုးသောက်"), List.of(
+                        new ItineraryBlock("morning", new LocalizedString("Cai Rang sampan", "ကိုင်ရန်း လှေငယ်"), new LocalizedString("Coffee on the water as traders swap fruit and produce.", "လှေပေါ် ကော်ဖီသောက်ပြီး အသီးအနှံများ ရောင်းဝယ်ကြသော ဈေးကို လှည့်ကြည့်။")),
+                        new ItineraryBlock("afternoon", new LocalizedString("Canal lanes", "တူးမြောင်းလမ်း"), new LocalizedString("Narrow waterways between palm banks and stilt homes.", "ထန်းပင်ကမ်းနှင့် မြေသီးတိုက်အိမ်များကြား ကျဉ်းသော ရေလမ်း။")),
+                        new ItineraryBlock("evening", new LocalizedString("Riverside dusk", "မြစ်ကမ်းနေ့လျင်"), new LocalizedString("Optional cooking help in the homestay kitchen.", "နေအိမ်မီးဖိုချောင်တွင် ချက်ပြုတ်ကူညီခြင်း ရွေးချယ်နိုင်။"))
+                    )),
+                    new TourDay(3, new LocalizedString("Slow return north", "ဖြည်းဖြည်း မြောက်သို့ ပြန်"), List.of(
+                        new ItineraryBlock("morning", new LocalizedString("Garden walk & brunch", "ဥယျာဉ်လမ်းလျှောက်နှင့် နံနက်စာ"), new LocalizedString("Papaya, banana, and honey tea before packing.", "သီးသီးနှံများ စားပြီး ပျော်ရည်တို့ပါတဦး အဆင်သင့်။")),
+                        new ItineraryBlock("afternoon", new LocalizedString("Road to Saigon", "ဆိုင်ဂုံသို့ လမ်း"), new LocalizedString("Scenic delta bridges with a late lunch stop.", "ဒေသခံနေ့လည်စာရပ်နားမှုပါ မျက်မြင်တံတားလမ်း။")),
+                        new ItineraryBlock("evening", new LocalizedString("City drop-off", "မြို့သို့ ချ"), new LocalizedString("Hotel or airport transfer in District 1 area.", "ဒစ်စထရစ် ၁ ဧရိယာရှိ ဟိုတယ် သို့မဟုတ် လေဆိပ်သို့ ပို့ဆောင်။"))
+                    ))
+                )
+            ),
+            new Tour(
+                "ba-na-hills-day",
+                new LocalizedString("Ba Na Hills day trip", "ဘာန်နာတောင်ခေါင်း တစ်နေ့ခရီး"),
+                new LocalizedString("Da Nang", "ဒါနန်း"),
+                new LocalizedString(
+                    "Cable car ascent, French village stroll, and Golden Bridge viewpoints from your Da Nang base.",
+                    "ကြိုးတိုက်တက်ခြင်း၊ ပြင်သစ်ရွာလမ်းလျှောက်နှင့် ရွှေတံတား ရှုခင်း။"
+                ),
+                1,
+                98,
+                "/images/stays/da-nang-hero.jpg",
+                new LocalizedString("Da Nang coastline and hills from the gateway to Ba Na", "ဘာန်နာသို့ ဝင်ပေါက်မှ ဒါနန်းကမ်းရိုးတန်းနှင့် တောင်များ"),
+                List.of(
+                    new LocalizedString("Hotel pickup in Da Nang", "ဒါနန်းမှ ဟိုတယ်ခေါ်ယူ"),
+                    new LocalizedString("Ba Na cable car tickets", "ဘာန်နာ ကြိုးတိုင်လက်မှတ်များ"),
+                    new LocalizedString("English-speaking guide", "အင်္ဂလိပ်လို လမ်းညွှန်"),
+                    new LocalizedString("Lunch on the hill (set menu)", "တောင်ပေါ် နေ့လည်စာ (စာရင်း)")
+                ),
+                List.of(
+                    new TourDay(1, new LocalizedString("Ba Na summit day", "ဘာန်နာ ထိပ်နေ့"), List.of(
+                        new ItineraryBlock("morning", new LocalizedString("Cable car up", "ကြိုးတိုင် တက်"), new LocalizedString("Sea-to-cloud ride with photo stops over the jungle.", "တောပေါ်မှ ရှုခင်းရပ်နားချက်များပါ မိုးတိုင်သို့ စီးသွားခြင်း။")),
+                        new ItineraryBlock("afternoon", new LocalizedString("Golden Bridge & village", "ရွှေတံတားနှင့် ရွာ"), new LocalizedString("Walk the hand-held bridge, then explore the stone village streets.", "လက်ကိုင်တံတားလျှောက်ပြီး ကျောက်ရွာလမ်းများကို လှည့်ကြည့်။")),
+                        new ItineraryBlock("evening", new LocalizedString("Descent to Da Nang", "ဒါနန်းသို့ ဆင်း"), new LocalizedString("Return before dusk; optional drop at My Khe for a sand walk.", "နေဝင်မတိုင်ပြန်၍ မီခေသဲသာပြင်တွင် ဆင်းချနိုင်။"))
+                    ))
+                )
+            ),
+            new Tour(
+                "marble-non-nuoc",
+                new LocalizedString("Marble Mountains & Non Nuoc", "ကျောက်တောင်များနှင့် နွန်နွော့"),
+                new LocalizedString("Da Nang", "ဒါနန်း"),
+                new LocalizedString(
+                    "Cave pagodas, summit views, and the stone-carving lanes of Non Nuoc beach village.",
+                    "ဂူဝင်ဘုရားကျောင်း၊ ထိပ်ရှုခင်းနှင့် နွန်နွော့ကျောက်ထွေးရွာလမ်းများ။"
+                ),
+                1,
+                55,
+                "/images/stays/non-nuoc-1.jpg",
+                new LocalizedString("Marble Mountains pagoda among limestone peaks", "ကျောက်တောင်များအတွင်း ဘုရားကျောင်း"),
+                List.of(
+                    new LocalizedString("Da Nang hotel pickup", "ဒါနန်း ဟိုတယ်ခေါ်ယူ"),
+                    new LocalizedString("Ngu Hanh Son entrance fees", "ငူဟန်ဆွန် ဝင်ကြေး"),
+                    new LocalizedString("Local guide on the mountain", "တောင်ပေါ် ဒေသခံ လမ်းညွှန်"),
+                    new LocalizedString("Mineral water & towel", "ရေသောက်နှင့် ဝါး")
+                ),
+                List.of(
+                    new TourDay(1, new LocalizedString("Mountains & craftsmen", "တောင်နှင့် လက်မှုပညာရှင်များ"), List.of(
+                        new ItineraryBlock("morning", new LocalizedString("Climb & caves", "တက်ခြင်းနှင့် ဂူ"), new LocalizedString("Steps to Linh Ung pagoda and cool tunnels between peaks.", "လင်ဟူးဘုရားသို့ လှေကားတက်၊ ထိပ်များကြား အေးသောဂူလမ်းများ။")),
+                        new ItineraryBlock("afternoon", new LocalizedString("Non Nuoc workshops", "နွန်နွော့ လက်မှုဆက်များ"), new LocalizedString("Watch marble carving, browse statues and small souvenirs.", "ကျောက်ထွေးကြည့်၍ ရုပ်တုနှင့် အမှတ်တရပစ္စည်းများ ရှာဖွေ။")),
+                        new ItineraryBlock("evening", new LocalizedString("Beach breeze", "ကမ်းလေတိုး"), new LocalizedString("Short stop at Non Nuoc sand before return to town.", "မြို့သို့ မပြန်မီ နွန်နွောက်သဲသာပြင်တွင် အချိန်တိုကြာ။"))
+                    ))
+                )
+            ),
+            new Tour(
+                "son-tra-nature",
+                new LocalizedString("Son Tra nature & viewpoints", "ဆွန်ထရာ သဘာဝနှင့် ရှုခင်းများ"),
+                new LocalizedString("Da Nang peninsula", "ဒါနန်းကျွန်းဆွယ်"),
+                new LocalizedString(
+                    "Forest roads, Lady Buddha lookout, and quiet bays on the Son Tra peninsula.",
+                    "ဆွန်ထရာတွင် တောလမ်း၊ မင်းမဘုရားရှုခင်းနှင့် အေးဆေးသော ရွှေကြွေကမ်းများ။"
+                ),
+                1,
+                68,
+                "/images/stays/son-tra-2.jpg",
+                new LocalizedString("Son Tra peninsula hillside and sea views", "ဆွန်ထရာတောင်စောင်းနှင့် ပင်လယ်မြင်ကွင်း"),
+                List.of(
+                    new LocalizedString("Private car & driver", "ကိုယ်ပိုင်ကားနှင့် ယာဉ်မောင်း"),
+                    new LocalizedString("Peninsula entrance coordination", "ကျွန်းဆွယ် ဝင်ပေါက်ညှိနှိုင်း"),
+                    new LocalizedString("Light trail walks with guide", "လမ်းညွှန်နှင့်အတူ လမ်းလျှောက်ပေါ့ပေါ့"),
+                    new LocalizedString("Packed fruit snack", "သစ်သီး စားစရာ")
+                ),
+                List.of(
+                    new TourDay(1, new LocalizedString("Peninsula loop", "ကျွန်းဆွယ် လှည့်ပတ်"), List.of(
+                        new ItineraryBlock("morning", new LocalizedString("Ridge road", "တောင်စောင်းလမ်း"), new LocalizedString("Wind through monkey forest with stops for photos and fresh air.", "မျောက်တောကြားမှ ဓာတ်ပုံနှင့် လေသစ်ရပ်နားချက်များဖြင့် ဖြတ်သန်း။")),
+                        new ItineraryBlock("afternoon", new LocalizedString("Lady Buddha & bays", "မင်းမနှင့် ရွှေကြွေကမ်း"), new LocalizedString("Panorama over Da Nang bay, then a quiet cove swim if weather allows.", "ဒါနန်းပင်လယ်ကွေ့ မြင်ကွင်းကြည့်ပြီး ရာသီကောင်းလျှင် ရေကူး။")),
+                        new ItineraryBlock("evening", new LocalizedString("Sunset descent", "နေဝင်ဆင်းလမ်း"), new LocalizedString("Roll back to your homestay before the city lights switch on.", "မြို့မီးမလင်းမီ နေအိမ်သို့ ပြန်ရောက်။"))
+                    ))
+                )
+            ),
+            new Tour(
+                "hai-van-lang-co",
+                new LocalizedString("Hai Van Pass & Lang Co", "ဟိုက်ဗန်လမ်း နှင့် လန်းကို"),
+                new LocalizedString("Central coast", "အလယ်ပိုင်း ကမ်းရိုးတန်း"),
+                new LocalizedString(
+                    "Ocean-hugging pass drive, fort ruins, and a lagoon lunch at Lang Co beach.",
+                    "ပင်လယ်ကမ်းကြားလမ်းမောင်းခြင်း၊ ခေတ်ဟောင်း ထိပ်စိုက်ခန်းနှင့် လန်းကိုကမ်းတွင် နေ့လည်စာ။"
+                ),
+                1,
+                85,
+                "/images/stays/my-khe-2.jpg",
+                new LocalizedString("Central Vietnam coastal road and emerald water", "အလယ်ပိုင်း ကမ်းရိုးတန်းလမ်းနှင့် ရွှေရောင်ရေ"),
+                List.of(
+                    new LocalizedString("Da Nang pickup & return", "ဒါနန်း ခေါ်ယူနှင့် ပြန်ပို့"),
+                    new LocalizedString("Scenic pass stops", "ရှုခင်းလမ်း ရပ်နားချက်များ"),
+                    new LocalizedString("Lagoon-side lunch", "ရေအိုင်ဘေး နေ့လည်စာ"),
+                    new LocalizedString("Bottled water in vehicle", "ယာဉ်တွင်း ရေသန့်")
+                ),
+                List.of(
+                    new TourDay(1, new LocalizedString("Pass & lagoon coast", "လမ်းနှင့် ရေအိုင်ကမ်း"), List.of(
+                        new ItineraryBlock("morning", new LocalizedString("Hai Van ascent", "ဟိုက်ဗန်တက်"), new LocalizedString("Switchbacks with views to Hue and Da Nang bays on clear days.", "ရာသီကြည်လမှ ဟွေနှင့် ဒါနန်းပင်လယ်ကွေ့ မြင်ကွင်း။")),
+                        new ItineraryBlock("afternoon", new LocalizedString("Lang Co beach time", "လန်းကိုကမ်း"), new LocalizedString("Swim or walk the long sandbar between lagoon and sea.", "ရေအိုင်နှင့် ပင်လယ်ကြား သဲသာပြင်လျှောက်ခြင်း သို့မဟုတ် ရေကူး။")),
+                        new ItineraryBlock("evening", new LocalizedString("Coastal return", "ကမ်းလမ်းပြန်"), new LocalizedString("Drive back via the tunnel or pass — your choice of light.", "လမ်းတိုင် သို့မဟုတ် ဟိုင်ဗန်လမ်းမကြီးဖြင့် နေနောက်ကျပြန်။"))
+                    ))
+                )
+            ),
+            new Tour(
+                "my-son-sanctuary",
+                new LocalizedString("My Son sanctuary day", "မီဆွန် ဗဟိုကျောင်း တစ်နေ့"),
+                new LocalizedString("Da Nang · Hoi An corridor", "ဒါနန်း · ဟွိုင်အန် လမ်းကြောင်း"),
+                new LocalizedString(
+                    "Cham tower ruins in morning mist, river valley drive from Da Nang or Hoi An.",
+                    "မီးခိုးငံ့ရှူးနံနက် ချမ်းတိုင်၏ ပျက်စီးကျန်ရစ်များ၊ ဒါနန်း/ဟွိုင်အန်မှ တူးမြောင်းလျှောကျချောင်း။"
+                ),
+                1,
+                78,
+                "/images/hoi-an-house.jpg",
+                new LocalizedString("Ancient Cham brick towers at My Son", "မီဆွန်ရှိ ရှေးဟောင်း ချမ်းအီးတိုင်"),
+                List.of(
+                    new LocalizedString("Round-trip transfers", "အသွားအပြန် ယာဉ်"),
+                    new LocalizedString("Sanctuary entrance & site guide", "ဝင်ကြေးနှင့် နေရာလမ်းညွှန်"),
+                    new LocalizedString("Cham culture briefing", "ချမ်းယဉ်ကျိုး မိတ်ဆက်"),
+                    new LocalizedString("Bottled water", "ရေသန့်")
+                ),
+                List.of(
+                    new TourDay(1, new LocalizedString("Sanctuary morning", "ဗဟိုကျောင်း နံနက်"), List.of(
+                        new ItineraryBlock("morning", new LocalizedString("Valley arrival", "ချောင်းဝှမ်း ရောက်ရှိ"), new LocalizedString("Early start to beat heat; walk the temple groups with your guide.", "အပူရှောင်နံနက်စောထွက်၍ လမ်းညွှန်နှင့်အတူ ဘုရားအုပ်စံများ လျှောက်လှည့်။")),
+                        new ItineraryBlock("afternoon", new LocalizedString("Museum & craft stop", "ပြတိုက်နှင့် လက်မှု"), new LocalizedString("On-site exhibits, then optional riverside cafe on the return road.", "ရင်မြေပြတိုက်ကြည့်ပြီး ပြန်လမ်းတွင် ကော်ဖီဆိုင်ရပ်နား။")),
+                        new ItineraryBlock("evening", new LocalizedString("Handoff", "ပို့ဆောင်"), new LocalizedString("Drop at Da Nang homestay or Hoi An old town — you choose pickup point.", "ဒါနန်းနေအိမ် သို့မဟုတ် ဟွိုင်အန်မြို့ဟောင်း — ကိုယ်တိုင် ရွေးချယ်ထားသော ခေါ်ယူမှု။"))
+                    ))
+                )
+            ),
+            new Tour(
+                "cham-island-boat",
+                new LocalizedString("Cham Islands boat day", "ချမ်းကျွန်းများ လှေနေ့"),
+                new LocalizedString("Da Nang · Hoi An", "ဒါနန်း · ဟွိုင်အန်"),
+                new LocalizedString(
+                    "Speedboat to Cu Lao Cham, snorkel stops, and a seafood lunch on the island.",
+                    "ကူလောင်ချမ်သို့ အမြန်လှေ၊ ရေငုပ်ကြည့်ရပ်၊ ကျွန်းပေါ် ပင်လယ်စာနေ့လည်စာ။"
+                ),
+                1,
+                112,
+                "/images/stays/my-khe-1.jpg",
+                new LocalizedString("Turquoise water off the Cham Islands near Da Nang", "ဒါနန်းအနီး ချမ်းကျွန်းများရေပြာ"),
+                List.of(
+                    new LocalizedString("Hotel transfer to pier", "ဆိပ်ကမ်းသို့ ဟိုတယ်ပို့"),
+                    new LocalizedString("Round-trip boat & marine park fee", "လှေအသွားအပြန်နှင့် ပင်လယ်ဥယျာဉ် ဝင်ကြေး"),
+                    new LocalizedString("Snorkel gear rental", "ရေငုပ်ပစ္စည်း ငှားရမ်း"),
+                    new LocalizedString("Island lunch", "ကျွန်းနေ့လည်စာ")
+                ),
+                List.of(
+                    new TourDay(1, new LocalizedString("Island & reef", "ကျွန်းနှင့် သန္တာကျောက်"), List.of(
+                        new ItineraryBlock("morning", new LocalizedString("Boat out", "လှေထွက်"), new LocalizedString("Briefing on board, then first snorkel over coral gardens.", "လှေပေါ် လမ်းညွှန်ပြီးနောက် သန္တာဥယျာဉ်တွင် ပထမရေငုပ်ကြည့်။")),
+                        new ItineraryBlock("afternoon", new LocalizedString("Beach & village", "ကမ်းနှင့် ရွာ"), new LocalizedString("Swim, dry off, and wander quiet lanes between fishing houses.", "ရေကူး၊ အခြေချပြီး ငါးဖမ်းအိမ်များကြား လမ်းလျှောက်။")),
+                        new ItineraryBlock("evening", new LocalizedString("Return sail", "ပြန်လှေစီး"), new LocalizedString("Sun on the deck riding back toward Cua Dai pier.", "ကူအဒိုင်ဆိပ်ကမ်းဘက်သို့ နေချိန်တွင် လှေပေါ်ပြန်စီး။"))
+                    ))
+                )
+            ),
+            new Tour(
+                "da-nang-food-walk",
+                new LocalizedString("Da Nang food & markets", "ဒါနန်း အစားအသောက်နှင့် ဈေးများ"),
+                new LocalizedString("Da Nang", "ဒါနန်း"),
+                new LocalizedString(
+                    "Han River evening bites, market tastings, and noodle alleys with a local foodie guide.",
+                    "ဟန်မြစ်ညနေပိုင်း အစားအသောက်၊ ဈေးစမ်းသပ်ခြင်းနှင့် ဒေသခံလမ်းညွှန်နှင့်အတူ ခေါက်ဆွဲလမ်း။"
+                ),
+                1,
+                48,
+                "/images/stays/han-river-1.jpg",
+                new LocalizedString("Han River promenade and Da Nang night market lights", "ဟန်မြစ်လမ်းလျှောက်နှင့် ဒါနန်းညဈေး မီးများ"),
+                List.of(
+                    new LocalizedString("Guided tasting portions (5–7 stops)", "လမ်းညွှန်ပါ စမ်းစားချက် (၅–၇ နေရာ)"),
+                    new LocalizedString("Market walk in Hai Chau", "ဟိုင်ချောင်ဈေး လမ်းလျှောက်"),
+                    new LocalizedString("Dragon Bridge timing tips", "နဂါးတံတား အချိန်ညွှန်ချက်"),
+                    new LocalizedString("Vegetarian alternatives on request", "တောင်းဆိုပါက ဟင်းသီးဟင်းရွက်ရွေးချယ်")
+                ),
+                List.of(
+                    new TourDay(1, new LocalizedString("Markets to river", "ဈေးမှ မြစ်သို့"), List.of(
+                        new ItineraryBlock("afternoon", new LocalizedString("Han market loop", "ဟန်ဈေး လှည့်"), new LocalizedString("Sample herbs, pickles, and banh trang before the stalls thin out.", "ဆိုင်များ မလျော့မီ ဟင်းသီးဟင်းရွက်၊ အစိမ်းစားနှင့် ဘန်တရန်း စာရင်း။")),
+                        new ItineraryBlock("evening", new LocalizedString("Riverfront, noodles & night market", "မြစ်ကမ်း၊ ခေါက်ဆွဲနှင့် ညဈေး"), new LocalizedString("Mi quang or bun cha ca by the Han, then che or coconut at the night stalls.", "ဟန်မြစ်ဘေးမှာ မီချွန် သို့မဟုတ် ဘွန်းချက်ကာ၊ နောက်ပြီး ညဈေးတွင် ချဲ သို့မဟုတ် အုန်းသစ်။"))
                     ))
                 )
             )
@@ -356,7 +547,9 @@ final class CatalogData {
                     new LocalizedString("Private transfers coordinated as one itinerary", "အစီအစဉ်တစ်ခုလုံး ယာဉ်ပို့ဆောင်"),
                     new LocalizedString("Beach loft before or after the bay loop", "ပင်လယ်ကွေ့ခရီးမတိုင်မီ/ပြီး ကမ်းခြေလော့ဖ်"),
                     new LocalizedString("Single inquiry — no online checkout", "မေးမြန်းမှုတစ်ခုတည်း — အွန်လိုင်း ငွေမချေ")
-                )
+                ),
+                null,
+                null
             ),
             new TravelPackage(
                 "central-heritage-lanterns",
@@ -383,7 +576,9 @@ final class CatalogData {
                     new LocalizedString("Heritage tour with driver days built in", "ယာဉ်မောင်းပါ အမွေအနှစ်ခရီး"),
                     new LocalizedString("Walkable Da Nang flat between tour legs", "ခရီးအပိုင်းကြား လမ်းလျှောက်နိုင် တိုက်ခန်း"),
                     new LocalizedString("Cooking class lunch included on tour", "ခရီးစဉ်တွင် ချက်ပြုတ်သင်တန်း နေ့လည်စာ")
-                )
+                ),
+                null,
+                null
             ),
             new TravelPackage(
                 "son-tra-slow-ridge",
@@ -403,13 +598,16 @@ final class CatalogData {
                 "/images/stays/son-tra-1.jpg",
                 new LocalizedString("Garden house on the Son Tra hillside", "ဆွန်ထရာတောင်စောင်းရှိ ဥယျာဉ်အိမ်"),
                 List.of(
+                    new PackageItem("tour", "son-tra-nature"),
                     new PackageItem("homestay", "son-tra-garden-house")
                 ),
                 List.of(
                     new LocalizedString("Private garden house — not a city hotel", "ကိုယ်ပိုင်ဥယျာဉ်အိမ် — မြို့ဟိုတယ်မဟုတ်"),
                     new LocalizedString("Peninsula driving tips and quiet lanes mapped by host", "ယာဉ်မောင်း အကြံပြုချက်နှင့် တိတ်ဆိတ်လမ်း မျက်မြင်ပုံ"),
                     new LocalizedString("Optional add-on tours from Da Nang on request", "တောင်းဆိုပါက ဒါနန်းမှ ချိတ်ဆက်ခရီးများ")
-                )
+                ),
+                null,
+                null
             )
         );
     }

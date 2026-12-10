@@ -92,13 +92,13 @@ public class GeminiTripPlanner {
             HttpRequest httpRequest = HttpRequest.newBuilder()
                 .uri(URI.create("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + apiKey))
                 .header("Content-Type", "application/json")
-                .timeout(Duration.ofSeconds(35))
+                .timeout(Duration.ofSeconds(18))
                 .POST(HttpRequest.BodyPublishers.ofString(requestBody))
                 .build();
 
             HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
-            for (int attempt = 1; attempt <= 2 && isTransient(response.statusCode()); attempt++) {
-                Thread.sleep(800L * attempt);
+            if (isTransient(response.statusCode())) {
+                Thread.sleep(600L);
                 response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
             }
             if (response.statusCode() >= 400) {
