@@ -438,7 +438,8 @@ final class CatalogData {
                     "Under 10 minutes from Da Nang International Airport — ideal for late arrivals. Message host for paid pickup; otherwise Grab works from the arrival hall.",
                     "ဒါနန်းအပြည်ပြည်ဆိုင်ရ်လေဆိပ်မှ ၁၀ မိနစ်အောက် — ညနက်ရောက်သူများအတွက် သင့်တော်။ အခကြေးငွေဖြင့် လေဆိပ်ခေါ်ယူ တောင်းပါ။ မဟုတ်ရင် Grab သုံး၍ရသည်။"
                 ),
-                null
+                null,
+                "hotel"
             ),
             new Homestay(
                 "han-river-balcony-apt",
@@ -464,7 +465,8 @@ final class CatalogData {
                     "Central Hai Chau — 10 minutes from the airport, walking distance to Dragon Bridge and the Han River promenade. Drop-off at the building lobby; elevator to the apartment.",
                     "ဟိုင်ချောင်မြို့လယ် — လေဆိပ် ၁၀ မိနစ်၊ နဂါးတံတားနှင့် ဟန်မြစ် လမ်းလျှောက်အကွာအဝေး။ အဆောက်အဦ ဝင်းပေါင်းတွင် ဆင်းပါ။"
                 ),
-                null
+                null,
+                "hotel"
             ),
             new Homestay(
                 "my-an-family-villa",

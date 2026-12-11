@@ -74,7 +74,7 @@ public class AppService {
     }
 
     public List<Homestay> homestays() {
-        return searchHomestays(null, null, null, null, null, null, null, null);
+        return searchHomestays(null, null, null, null, null, null, null, null, null);
     }
 
     private List<Homestay> allHomestays() {
@@ -89,11 +89,13 @@ public class AppService {
         @Nullable String tag,
         @Nullable String q,
         @Nullable String checkIn,
-        @Nullable String checkOut
+        @Nullable String checkOut,
+        @Nullable String stayType
     ) {
         String neighborhoodKey = neighborhood == null ? "" : neighborhood.trim().toLowerCase(Locale.ROOT);
         String tagKey = tag == null ? "" : tag.trim().toLowerCase(Locale.ROOT);
         String query = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
+        String stayTypeKey = stayType == null ? "" : stayType.trim().toLowerCase(Locale.ROOT);
         Set<String> unavailable = new java.util.HashSet<>();
         if (checkIn != null && checkOut != null && !checkIn.isBlank() && !checkOut.isBlank()) {
             validateDateRange(checkIn, checkOut);
@@ -115,6 +117,8 @@ public class AppService {
                 || stay.neighborhood().my().toLowerCase(Locale.ROOT).contains(neighborhoodKey))
             .filter(stay -> tagKey.isBlank()
                 || stay.tags().stream().anyMatch(value -> value.equalsIgnoreCase(tagKey)))
+            .filter(stay -> stayTypeKey.isBlank()
+                || resolvedStayType(stay).equals(stayTypeKey))
             .filter(stay -> query.isBlank()
                 || stay.title().en().toLowerCase(Locale.ROOT).contains(query)
                 || stay.title().my().toLowerCase(Locale.ROOT).contains(query)
@@ -122,6 +126,35 @@ public class AppService {
                 || stay.neighborhood().en().toLowerCase(Locale.ROOT).contains(query)
                 || stay.propertyType().toLowerCase(Locale.ROOT).contains(query))
             .toList();
+    }
+
+    public List<AppAlert> publicAlerts(@Nullable String from, @Nullable String to) {
+        LocalDate start = parseAlertDate(from, LocalDate.now().minusDays(7));
+        LocalDate end = parseAlertDate(to, LocalDate.now().plusDays(90));
+        if (end.isBefore(start)) {
+            throw new ApiException(400, "Invalid alert date range");
+        }
+        return AlertCatalog.overlapping(start, end);
+    }
+
+    private static LocalDate parseAlertDate(@Nullable String raw, LocalDate fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        try {
+            return LocalDate.parse(raw.trim());
+        } catch (Exception ex) {
+            throw new ApiException(400, "Invalid date");
+        }
+    }
+
+    static String resolvedStayType(Homestay stay) {
+        String type = stay.stayType();
+        if (type == null || type.isBlank()) {
+            return "homestay";
+        }
+        String key = type.trim().toLowerCase(Locale.ROOT);
+        return "hotel".equals(key) ? "hotel" : "homestay";
     }
 
     public @Nullable Tour getTour(String slug) {
@@ -421,9 +454,10 @@ public class AppService {
         @Nullable String tag,
         @Nullable String q,
         @Nullable String checkIn,
-        @Nullable String checkOut
+        @Nullable String checkOut,
+        @Nullable String stayType
     ) {
-        return searchHomestays(guests, minPrice, maxPrice, neighborhood, tag, q, checkIn, checkOut)
+        return searchHomestays(guests, minPrice, maxPrice, neighborhood, tag, q, checkIn, checkOut, stayType)
             .stream()
             .map(this::guestHomestayView)
             .toList();
@@ -682,7 +716,8 @@ public class AppService {
             enriched.tags(),
             enriched.hostNotes(),
             enriched.gettingHere(),
-            enriched.grabTip()
+            enriched.grabTip(),
+            resolvedStayType(enriched)
         );
     }
 
@@ -1608,13 +1643,48 @@ public class AppService {
         if (stay == null || stay.slug() == null || stay.slug().isBlank()) {
             throw new ApiException(400, "Homestay slug required");
         }
-        catalogHomestayOverrides.put(stay.slug(), stay);
-        if (databaseStore.isReady() && !databaseStore.saveCatalogHomestay(stay)) {
-            catalogHomestayOverrides.remove(stay.slug());
+        Homestay normalized = withResolvedStayType(stay);
+        catalogHomestayOverrides.put(normalized.slug(), normalized);
+        if (databaseStore.isReady() && !databaseStore.saveCatalogHomestay(normalized)) {
+            catalogHomestayOverrides.remove(normalized.slug());
             throw new ApiException(503, "Could not save homestay");
         }
-        recordAudit(actor, "catalog.upsert", "homestay", stay.slug());
-        return stay;
+        recordAudit(actor, "catalog.upsert", "homestay", normalized.slug());
+        return normalized;
+    }
+
+    private Homestay withResolvedStayType(Homestay stay) {
+        String type = resolvedStayType(stay);
+        if (type.equals(stay.stayType())) {
+            return stay;
+        }
+        return new Homestay(
+            stay.slug(),
+            stay.title(),
+            stay.city(),
+            stay.neighborhood(),
+            stay.summary(),
+            stay.nightsHint(),
+            stay.priceFromUsd(),
+            stay.maxGuests(),
+            stay.bedrooms(),
+            stay.beds(),
+            stay.bathrooms(),
+            stay.propertyType(),
+            stay.lat(),
+            stay.lng(),
+            stay.image(),
+            stay.imageAlt(),
+            stay.photos(),
+            stay.rating(),
+            stay.reviewCount(),
+            stay.amenities(),
+            stay.tags(),
+            stay.hostNotes(),
+            stay.gettingHere(),
+            stay.grabTip(),
+            type
+        );
     }
 
     public void deleteHomestay(AdminContext actor, String slug) {
@@ -1710,7 +1780,8 @@ public class AppService {
             stay.tags(),
             stay.hostNotes(),
             fallback,
-            stay.grabTip()
+            stay.grabTip(),
+            resolvedStayType(stay)
         );
     }
 

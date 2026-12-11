@@ -86,7 +86,8 @@ final class CatalogVi {
             stay.tags(),
             stay.hostNotes(),
             stay.gettingHere(),
-            grab != null ? grab : stay.grabTip()
+            grab != null ? grab : stay.grabTip(),
+            stay.stayType()
         );
     }
 

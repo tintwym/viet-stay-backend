@@ -79,7 +79,9 @@ record Homestay(
     List<String> tags,
     LocalizedString hostNotes,
     LocalizedString gettingHere,
-    LocalizedString grabTip
+    LocalizedString grabTip,
+    /** Guest-facing category: homestay | hotel. Defaults to homestay when null. */
+    String stayType
 ) {
     Homestay(
         String slug,
@@ -130,10 +132,81 @@ record Homestay(
             tags,
             hostNotes,
             gettingHere,
-            null
+            null,
+            "homestay"
+        );
+    }
+
+    Homestay(
+        String slug,
+        LocalizedString title,
+        LocalizedString city,
+        LocalizedString neighborhood,
+        LocalizedString summary,
+        int nightsHint,
+        int priceFromUsd,
+        int maxGuests,
+        int bedrooms,
+        int beds,
+        int bathrooms,
+        String propertyType,
+        double lat,
+        double lng,
+        String image,
+        LocalizedString imageAlt,
+        List<String> photos,
+        double rating,
+        int reviewCount,
+        List<LocalizedString> amenities,
+        List<String> tags,
+        LocalizedString hostNotes,
+        LocalizedString gettingHere,
+        LocalizedString grabTip
+    ) {
+        this(
+            slug,
+            title,
+            city,
+            neighborhood,
+            summary,
+            nightsHint,
+            priceFromUsd,
+            maxGuests,
+            bedrooms,
+            beds,
+            bathrooms,
+            propertyType,
+            lat,
+            lng,
+            image,
+            imageAlt,
+            photos,
+            rating,
+            reviewCount,
+            amenities,
+            tags,
+            hostNotes,
+            gettingHere,
+            grabTip,
+            "homestay"
         );
     }
 }
+
+/** In-app alert: Vietnam public holidays + travel notices. */
+record AppAlert(
+    String id,
+    /** holiday | travel | ops */
+    String kind,
+    LocalizedString title,
+    LocalizedString body,
+    /** Inclusive ISO date YYYY-MM-DD */
+    String startDate,
+    /** Inclusive ISO date YYYY-MM-DD */
+    String endDate,
+    /** info | warn */
+    String severity
+) {}
 
 record PackageItem(String kind, String slug) {}
 

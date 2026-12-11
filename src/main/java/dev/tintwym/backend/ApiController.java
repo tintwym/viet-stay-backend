@@ -54,6 +54,14 @@ public class ApiController {
         return appService.publicUpcomingTourDepartures();
     }
 
+    @GetMapping("/alerts")
+    public List<AppAlert> alerts(
+        @RequestParam(required = false) String from,
+        @RequestParam(required = false) String to
+    ) {
+        return appService.publicAlerts(from, to);
+    }
+
     @GetMapping("/homestays")
     public List<Homestay> homestays(
         @RequestParam(required = false) Integer guests,
@@ -63,9 +71,12 @@ public class ApiController {
         @RequestParam(required = false) String tag,
         @RequestParam(required = false) String q,
         @RequestParam(required = false) String checkIn,
-        @RequestParam(required = false) String checkOut
+        @RequestParam(required = false) String checkOut,
+        @RequestParam(required = false) String stayType
     ) {
-        return appService.publicHomestays(guests, minPrice, maxPrice, neighborhood, tag, q, checkIn, checkOut);
+        return appService.publicHomestays(
+            guests, minPrice, maxPrice, neighborhood, tag, q, checkIn, checkOut, stayType
+        );
     }
 
     @GetMapping("/homestays/{slug}")
