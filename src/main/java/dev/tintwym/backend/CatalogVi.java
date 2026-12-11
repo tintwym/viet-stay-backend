@@ -136,9 +136,9 @@ final class CatalogVi {
                 case "my-khe-beach-loft" ->
                     "Grab to \"Vo Nguyen Giap / My Khe\" — motorcycle Grab is often fastest in beach traffic.";
                 case "hai-chau-courtyard-flat" ->
-                    "Grab to \"Han Market\" or the street name the host sends — cars reach the courtyard gate.";
+                    "Grab to \"Han Market\" or the street name the host sends — cars drop at the building gate.";
                 case "son-tra-garden-house" ->
-                    "Book GrabCar for the peninsula hill; pin the host location before the uphill stretch.";
+                    "Book GrabCar for the Son Tra area; pin the villa before the uphill stretch.";
                 case "airport-transit-studio" ->
                     "Grab from DAD arrivals — under 10 minutes; choose \"GrabBike\" only if you pack light.";
                 case "han-river-balcony-apt" ->
@@ -156,9 +156,9 @@ final class CatalogVi {
                 case "my-khe-beach-loft" ->
                     "Grab ဖြင့် \"Vo Nguyen Giap / My Khe\" — ကမ်းခြေယာဉ်ကြာမှု၌ စကူတာ Grab မြန်တတ်သည်။";
                 case "hai-chau-courtyard-flat" ->
-                    "Grab ဖြင့် \"Han Market\" သို့မဟုတ် အိမ်ရှင် ပို့သော လမ်း — ကားဖြင့် ဝင်းပေါင်းသို့ ရောက်။";
+                    "Grab ဖြင့် \"Han Market\" သို့မဟုတ် အိမ်ရှင် ပို့သော လမ်း — ကားဖြင့် အဆောက်အဦ ဝင်းပေါင်းတွင် ဆင်း။";
                 case "son-tra-garden-house" ->
-                    "ကျွန်းဆွယ်တောင်ပေါ် GrabCar မှာပါ — တက်လမ်းမတိုင်မီ host pin ထားပါ။";
+                    "ဆွန်ထရာဘက် GrabCar မှာပါ — တက်လမ်းမတိုင်မီ villa pin ထားပါ။";
                 case "airport-transit-studio" ->
                     "လေဆိပ်မှ Grab — ၁၀ မိနစ်အောက်; ပစ္စည်းနည်းလျှင် GrabBike ရွေးနိုင်။";
                 case "han-river-balcony-apt" ->
@@ -302,17 +302,17 @@ final class CatalogVi {
         map.put(
             "hai-chau-courtyard-flat",
             new HomestayVi(
-                "Căn hộ sân vườn Hải Châu",
+                "Căn hộ trung tâm Hải Châu",
                 "Đà Nẵng",
                 "Hải Châu",
-                "Giữa trung tâm, sân cây xanh — đi bộ tới chợ và quán bên sông Hàn."));
+                "Căn sáng giữa trung tâm — đi bộ tới chợ và quán bên sông Hàn."));
         map.put(
             "son-tra-garden-house",
             new HomestayVi(
-                "Nhà vườn Sơn Trà",
+                "Villa hồ bơi Sơn Trà",
                 "Đà Nẵng",
                 "Sơn Trà",
-                "Nhà trên đồi gần đường mòn bán đảo — chim hót và gió biển."));
+                "Villa hiện đại gần bán đảo — đêm yên và sáng dễ lên Sơn Trà."));
         map.put(
             "airport-transit-studio",
             new HomestayVi(
@@ -323,10 +323,10 @@ final class CatalogVi {
         map.put(
             "han-river-balcony-apt",
             new HomestayVi(
-                "Căn ban công sông Hàn",
+                "Căn gần sông Hàn",
                 "Đà Nẵng",
                 "Hải Châu",
-                "Ban công nhìn sông — đêm Cầu Rồng và dạo bộ ven sông."));
+                "Căn sáng tại Hải Châu — đi bộ tới Cầu Rồng và đường ven sông Hàn."));
         map.put(
             "my-an-family-villa",
             new HomestayVi(
@@ -356,9 +356,9 @@ final class CatalogVi {
             "my-khe-beach-loft",
                 "Grab tới \"Võ Nguyên Giáp / Mỹ Khê\" — Grab xe máy thường nhanh khi kẹt xe ven biển.",
             "hai-chau-courtyard-flat",
-                "Grab tới \"Chợ Hàn\" hoặc địa chỉ host gửi — ô tô vào được cổng sân.",
+                "Grab tới \"Chợ Hàn\" hoặc địa chỉ host gửi — ô tô dừng trước cổng.",
             "son-tra-garden-house",
-                "Nên GrabCar lên đồi Sơn Trà; ghim vị trí host trước đoạn dốc.",
+                "Nên GrabCar lên Sơn Trà; ghim vị trí villa trước đoạn dốc.",
             "airport-transit-studio",
                 "Grab từ ga đến DAD dưới 10 phút — GrabBike chỉ khi hành lý gọn.",
             "han-river-balcony-apt",
@@ -384,13 +384,13 @@ final class CatalogVi {
             new ViTriple(
                 "Di sản & đèn lồng miền Trung",
                 "Hội An · Huế · Đà Nẵng",
-                "Bốn ngày phố cổ và kinh thành, căn sân vườn Hải Châu làm nhà tại Đà Nẵng."));
+                "Bốn ngày phố cổ và kinh thành, căn trung tâm Hải Châu làm nhà tại Đà Nẵng."));
         map.put(
             "son-tra-slow-ridge",
             new ViTriple(
-                "Chậm trên đồi Sơn Trà",
+                "Ngày chậm Sơn Trà",
                 "Bán đảo Sơn Trà",
-                "Bốn ngày bán đảo — view rừng, hoàng hôn biển và nhà vườn bữa tối gia đình."));
+                "Bốn ngày gần Sơn Trà — hoàng hôn biển, view bán đảo và villa hồ bơi tối gia đình."));
         return Map.copyOf(map);
     }
 }
