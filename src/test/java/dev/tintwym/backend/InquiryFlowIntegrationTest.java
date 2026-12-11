@@ -22,7 +22,8 @@ import org.springframework.web.context.WebApplicationContext;
 @SpringBootTest
 @TestPropertySource(properties = {
     "DATABASE_URL=",
-    "DATABASE_URL_UNPOOLED="
+    "DATABASE_URL_UNPOOLED=",
+    "TRUST_PROXY=true"
 })
 class InquiryFlowIntegrationTest {
 
@@ -34,6 +35,7 @@ class InquiryFlowIntegrationTest {
     @BeforeEach
     void setUp() {
         System.setProperty("ADMIN_PASSWORD", "p3-smoke-admin");
+        System.setProperty("TRUST_PROXY", "true");
         mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
     }
 
@@ -78,6 +80,7 @@ class InquiryFlowIntegrationTest {
 
         mockMvc.perform(
                 post("/api/bookings")
+                    .header("X-Forwarded-For", "10.0.0.99")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""
                         {
@@ -107,6 +110,7 @@ class InquiryFlowIntegrationTest {
     private String createHomestayInquiry(String checkIn, String checkOut) throws Exception {
         MvcResult result = mockMvc.perform(
                 post("/api/bookings")
+                    .header("X-Forwarded-For", checkIn + "-" + checkOut)
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""
                         {

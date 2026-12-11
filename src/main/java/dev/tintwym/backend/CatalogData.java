@@ -7,7 +7,7 @@ final class CatalogData {
     private CatalogData() {}
 
     static List<Tour> tours() {
-        return List.of(
+        return CatalogVi.applyTours(List.of(
             new Tour(
                 "ha-long-sapa-loop",
                 new LocalizedString("Ha Long & Sapa loop", "ဟာလောင်နှင့် ဆာပါ လှည့်ပတ်ခရီး"),
@@ -52,7 +52,9 @@ final class CatalogData {
                         new ItineraryBlock("afternoon", new LocalizedString("Homestay check-in", "နေအိမ် check-in"), new LocalizedString("Beach loft welcome and orientation from your host.", "ကမ်းခြေလော့ဖ် အိမ်ရှင်မှ နှုတ်ဆက်လက်ခံခြင်း။")),
                         new ItineraryBlock("evening", new LocalizedString("My Khe sunset", "မီခေနေဝင်"), new LocalizedString("Unstructured sand walk — trip winds down on your pace.", "သဲသာပြင်လျှောက် — သင့်အချိန်နှင့်အမျှ ခရီးပိတ်ပါ။"))
                     ))
-                )
+                ),
+                null,
+                null
             ),
             new Tour(
                 "hoi-an-hue-heritage",
@@ -91,7 +93,9 @@ final class CatalogData {
                         new ItineraryBlock("afternoon", new LocalizedString("Thu Bon café afternoon", "သူဘွန်ကော်ဖီနေ့လည်"), new LocalizedString("Unhurried riverside time before Da Nang transfer or departure.", "ဒါနန်းသို့ မပြောင်းမီ မြစ်ကမ်းဘေး အေးဆေးချိန်။")),
                         new ItineraryBlock("evening", new LocalizedString("Handoff to Da Nang", "ဒါနန်းသို့ ပို့ဆောင်"), new LocalizedString("Private transfer to airport or your homestay check-in.", "လေဆိပ် သို့မဟုတ် နေအိမ် check-in သို့ ပြေးတီးပို့ဆောင်။"))
                     ))
-                )
+                ),
+                null,
+                null
             ),
             new Tour(
                 "mekong-delta-slow",
@@ -127,7 +131,9 @@ final class CatalogData {
                         new ItineraryBlock("afternoon", new LocalizedString("Road to Saigon", "ဆိုင်ဂုံသို့ လမ်း"), new LocalizedString("Scenic delta bridges with a late lunch stop.", "ဒေသခံနေ့လည်စာရပ်နားမှုပါ မျက်မြင်တံတားလမ်း။")),
                         new ItineraryBlock("evening", new LocalizedString("City drop-off", "မြို့သို့ ချ"), new LocalizedString("Hotel or airport transfer in District 1 area.", "ဒစ်စထရစ် ၁ ဧရိယာရှိ ဟိုတယ် သို့မဟုတ် လေဆိပ်သို့ ပို့ဆောင်။"))
                     ))
-                )
+                ),
+                null,
+                null
             ),
             new Tour(
                 "ba-na-hills-day",
@@ -153,7 +159,9 @@ final class CatalogData {
                         new ItineraryBlock("afternoon", new LocalizedString("Golden Bridge & village", "ရွှေတံတားနှင့် ရွာ"), new LocalizedString("Walk the hand-held bridge, then explore the stone village streets.", "လက်ကိုင်တံတားလျှောက်ပြီး ကျောက်ရွာလမ်းများကို လှည့်ကြည့်။")),
                         new ItineraryBlock("evening", new LocalizedString("Descent to Da Nang", "ဒါနန်းသို့ ဆင်း"), new LocalizedString("Return before dusk; optional drop at My Khe for a sand walk.", "နေဝင်မတိုင်ပြန်၍ မီခေသဲသာပြင်တွင် ဆင်းချနိုင်။"))
                     ))
-                )
+                ),
+                null,
+                null
             ),
             new Tour(
                 "marble-non-nuoc",
@@ -179,7 +187,9 @@ final class CatalogData {
                         new ItineraryBlock("afternoon", new LocalizedString("Non Nuoc workshops", "နွန်နွော့ လက်မှုဆက်များ"), new LocalizedString("Watch marble carving, browse statues and small souvenirs.", "ကျောက်ထွေးကြည့်၍ ရုပ်တုနှင့် အမှတ်တရပစ္စည်းများ ရှာဖွေ။")),
                         new ItineraryBlock("evening", new LocalizedString("Beach breeze", "ကမ်းလေတိုး"), new LocalizedString("Short stop at Non Nuoc sand before return to town.", "မြို့သို့ မပြန်မီ နွန်နွောက်သဲသာပြင်တွင် အချိန်တိုကြာ။"))
                     ))
-                )
+                ),
+                null,
+                null
             ),
             new Tour(
                 "son-tra-nature",
@@ -205,7 +215,9 @@ final class CatalogData {
                         new ItineraryBlock("afternoon", new LocalizedString("Lady Buddha & bays", "မင်းမနှင့် ရွှေကြွေကမ်း"), new LocalizedString("Panorama over Da Nang bay, then a quiet cove swim if weather allows.", "ဒါနန်းပင်လယ်ကွေ့ မြင်ကွင်းကြည့်ပြီး ရာသီကောင်းလျှင် ရေကူး။")),
                         new ItineraryBlock("evening", new LocalizedString("Sunset descent", "နေဝင်ဆင်းလမ်း"), new LocalizedString("Roll back to your homestay before the city lights switch on.", "မြို့မီးမလင်းမီ နေအိမ်သို့ ပြန်ရောက်။"))
                     ))
-                )
+                ),
+                null,
+                null
             ),
             new Tour(
                 "hai-van-lang-co",
@@ -231,7 +243,9 @@ final class CatalogData {
                         new ItineraryBlock("afternoon", new LocalizedString("Lang Co beach time", "လန်းကိုကမ်း"), new LocalizedString("Swim or walk the long sandbar between lagoon and sea.", "ရေအိုင်နှင့် ပင်လယ်ကြား သဲသာပြင်လျှောက်ခြင်း သို့မဟုတ် ရေကူး။")),
                         new ItineraryBlock("evening", new LocalizedString("Coastal return", "ကမ်းလမ်းပြန်"), new LocalizedString("Drive back via the tunnel or pass — your choice of light.", "လမ်းတိုင် သို့မဟုတ် ဟိုင်ဗန်လမ်းမကြီးဖြင့် နေနောက်ကျပြန်။"))
                     ))
-                )
+                ),
+                null,
+                null
             ),
             new Tour(
                 "my-son-sanctuary",
@@ -257,7 +271,9 @@ final class CatalogData {
                         new ItineraryBlock("afternoon", new LocalizedString("Museum & craft stop", "ပြတိုက်နှင့် လက်မှု"), new LocalizedString("On-site exhibits, then optional riverside cafe on the return road.", "ရင်မြေပြတိုက်ကြည့်ပြီး ပြန်လမ်းတွင် ကော်ဖီဆိုင်ရပ်နား။")),
                         new ItineraryBlock("evening", new LocalizedString("Handoff", "ပို့ဆောင်"), new LocalizedString("Drop at Da Nang homestay or Hoi An old town — you choose pickup point.", "ဒါနန်းနေအိမ် သို့မဟုတ် ဟွိုင်အန်မြို့ဟောင်း — ကိုယ်တိုင် ရွေးချယ်ထားသော ခေါ်ယူမှု။"))
                     ))
-                )
+                ),
+                null,
+                null
             ),
             new Tour(
                 "cham-island-boat",
@@ -283,7 +299,9 @@ final class CatalogData {
                         new ItineraryBlock("afternoon", new LocalizedString("Beach & village", "ကမ်းနှင့် ရွာ"), new LocalizedString("Swim, dry off, and wander quiet lanes between fishing houses.", "ရေကူး၊ အခြေချပြီး ငါးဖမ်းအိမ်များကြား လမ်းလျှောက်။")),
                         new ItineraryBlock("evening", new LocalizedString("Return sail", "ပြန်လှေစီး"), new LocalizedString("Sun on the deck riding back toward Cua Dai pier.", "ကူအဒိုင်ဆိပ်ကမ်းဘက်သို့ နေချိန်တွင် လှေပေါ်ပြန်စီး။"))
                     ))
-                )
+                ),
+                null,
+                null
             ),
             new Tour(
                 "da-nang-food-walk",
@@ -308,14 +326,16 @@ final class CatalogData {
                         new ItineraryBlock("afternoon", new LocalizedString("Han market loop", "ဟန်ဈေး လှည့်"), new LocalizedString("Sample herbs, pickles, and banh trang before the stalls thin out.", "ဆိုင်များ မလျော့မီ ဟင်းသီးဟင်းရွက်၊ အစိမ်းစားနှင့် ဘန်တရန်း စာရင်း။")),
                         new ItineraryBlock("evening", new LocalizedString("Riverfront, noodles & night market", "မြစ်ကမ်း၊ ခေါက်ဆွဲနှင့် ညဈေး"), new LocalizedString("Mi quang or bun cha ca by the Han, then che or coconut at the night stalls.", "ဟန်မြစ်ဘေးမှာ မီချွန် သို့မဟုတ် ဘွန်းချက်ကာ၊ နောက်ပြီး ညဈေးတွင် ချဲ သို့မဟုတ် အုန်းသစ်။"))
                     ))
-                )
+                ),
+                null,
+                null
             )
-        );
+        ));
     }
 
     static List<Homestay> homestays() {
-        LocalizedString daNang = new LocalizedString("Da Nang", "ဒါနန်း");
-        return List.of(
+        LocalizedString daNang = new LocalizedString("Da Nang", "ဒါနန်း", "Đà Nẵng");
+        return CatalogVi.applyHomestays(List.of(
             new Homestay(
                 "my-khe-beach-loft",
                 new LocalizedString("My Khe beach loft", "မီခေ ကမ်းခြေလော့ဖ်"),
@@ -339,7 +359,8 @@ final class CatalogData {
                 gh(
                     "From Da Nang airport (DAD), 15–20 minutes by taxi or Grab along the beach road. Ask the driver for Vo Nguyen Giap / My Khe beach access — the loft is two minutes from the sand.",
                     "ဒါနန်းလေဆိပ် (DAD) မှ ကားဖြင့် ၁၅–၂၀ မိနစ်။ ယာဉ်မောင်းကို Vo Nguyên Giap / မီခေကမ်းခြေ ဖြင့် ဆောင်ရှောက်ခိုင်းပါ — လော့ဖ်သည် သဲထံမှ မိနစ်နှစ်သာ။"
-                )
+                ),
+                null
             ),
             new Homestay(
                 "hai-chau-courtyard-flat",
@@ -364,7 +385,8 @@ final class CatalogData {
                 gh(
                     "10 minutes from DAD airport or 5 minutes from Da Nang station. The courtyard is in Hai Chau — pin the Han market area; hosts meet you at the gate if you message arrival time.",
                     "လေဆိပ် ၁၀ မိနစ် သို့မဟုတ် ဘူတာရုံ ၅ မိနစ်။ ဟိုင်ချောင်ရှိ အတွင်းခြံ — ဟန်ဈေး ဧရိယာ pin ထား၍ ရောက်ချိန် ပို့ပေးပါက အိမ်ရှင်များ ဖိတ်ခေါ်ပေးသည်။"
-                )
+                ),
+                null
             ),
             new Homestay(
                 "son-tra-garden-house",
@@ -389,7 +411,8 @@ final class CatalogData {
                 gh(
                     "20–25 minutes from the city center via the Son Tra peninsula road. A car or scooter works best — the last stretch is hillside. Host can recommend a trusted driver from DAD.",
                     "ဆွန်ထရာကျွန်းဆွယ်လမ်းဖြင့် မြို့လယ်မှ ၂၀–၂၅ မိနစ်။ ကား သို့မဟုတ် စကူတာ အကောင်းဆုံး — နောက်ဆုံးပိုင်း တောင်စောင်း။ လေဆိပ်မှ ယာဉ်မောင်း အကြံပြုနိုင်သည်။"
-                )
+                ),
+                null
             ),
             new Homestay(
                 "airport-transit-studio",
@@ -414,7 +437,8 @@ final class CatalogData {
                 gh(
                     "Under 10 minutes from Da Nang International Airport — ideal for late arrivals. Message host for paid pickup; otherwise Grab works from the arrival hall.",
                     "ဒါနန်းအပြည်ပြည်ဆိုင်ရ်လေဆိပ်မှ ၁၀ မိနစ်အောက် — ညနက်ရောက်သူများအတွက် သင့်တော်။ အခကြေးငွေဖြင့် လေဆိပ်ခေါ်ယူ တောင်းပါ။ မဟုတ်ရင် Grab သုံး၍ရသည်။"
-                )
+                ),
+                null
             ),
             new Homestay(
                 "han-river-balcony-apt",
@@ -439,7 +463,8 @@ final class CatalogData {
                 gh(
                     "Central Hai Chau — 10 minutes from the airport, walking distance to Dragon Bridge and the Han River promenade. Drop-off at the building lobby; elevator to the apartment.",
                     "ဟိုင်ချောင်မြို့လယ် — လေဆိပ် ၁၀ မိနစ်၊ နဂါးတံတားနှင့် ဟန်မြစ် လမ်းလျှောက်အကွာအဝေး။ အဆောက်အဦ ဝင်းပေါင်းတွင် ဆင်းပါ။"
-                )
+                ),
+                null
             ),
             new Homestay(
                 "my-an-family-villa",
@@ -465,7 +490,8 @@ final class CatalogData {
                 gh(
                     "My An / beach district: 15 minutes from DAD, 5 minutes on foot to My An Beach. Villa has on-street parking; message gate code before arrival.",
                     "မီအန် / ကမ်းခြေဒေသ — လေဆိပ် ၁၅ မိနစ်၊ မီအန်ကမ်းခြေသို့ ခြေလျင် ၅ မိနစ်။ ကားရပ်နားနိုင်ပြီး ရောက်မည့်အချိန် ပို့ပေးပါ။"
-                )
+                ),
+                null
             ),
             new Homestay(
                 "an-thuong-cafe-room",
@@ -490,7 +516,8 @@ final class CatalogData {
                 gh(
                     "An Thuong cafe streets off Vo Nguyen Giap — Grab from DAD (~15 min). Evening arrivals: use the host’s pin; scooter parking in the lane behind the cafe.",
                     "Vo Nguyên Giap မှ အန်ထွောင်ကော်ဖီလမ်း — Grab ဖြင့် လေဆိပ် ၁၅ မိနစ်။ ညဘက် ရောက်ပါက host pin သုံးပြီး ကော်ဖီဆိုင်နောက် လမ်းတွင် စကူတာရပ်။"
-                )
+                ),
+                null
             ),
             new Homestay(
                 "non-nuoc-stone-studio",
@@ -515,13 +542,14 @@ final class CatalogData {
                 gh(
                     "Marble Mountains (Ngu Hanh Son) area — 25 minutes from DAD, 15 from Hoi An by car. Rent a scooter locally or book a car via host; parking at the studio gate.",
                     "ငူဟန်ဆွန် ကျောက်တောင်ဒေသ — လေဆိပ် ၂၅ မိနစ်၊ ဟွိုင်အန်မှ ကား ၁၅ မိနစ်။ စကူတာ ငှား သို့မဟုတ် ယာဉ်မောင်း စီစဉ်ပါ။"
-                )
+                ),
+                null
             )
-        );
+        ));
     }
 
     static List<TravelPackage> packages() {
-        return List.of(
+        return CatalogVi.applyPackages(List.of(
             new TravelPackage(
                 "halong-lagoon-escape",
                 new LocalizedString("Ha Long lagoon escape", "ဟာလောင်ရေအိုင် ရှောင်လွှဲခရီး"),
@@ -609,7 +637,7 @@ final class CatalogData {
                 null,
                 null
             )
-        );
+        ));
     }
 
     private static LocalizedString gh(String en, String my) {

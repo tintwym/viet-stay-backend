@@ -1,5 +1,8 @@
 package dev.tintwym.backend;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -9,7 +12,12 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 
-record LocalizedString(String en, String my) {}
+@JsonInclude(JsonInclude.Include.NON_NULL)
+record LocalizedString(String en, String my, String vi) {
+    LocalizedString(String en, String my) {
+        this(en, my, null);
+    }
+}
 
 record ItineraryBlock(String part, LocalizedString title, LocalizedString detail) {}
 
@@ -25,8 +33,27 @@ record Tour(
     String image,
     LocalizedString imageAlt,
     List<LocalizedString> inclusions,
-    List<TourDay> itinerary
-) {}
+    List<TourDay> itinerary,
+  /** Hub tag for list filters, e.g. da-nang, north, mekong. */
+    String baseCity,
+  /** Optional weather / season guidance for day tours. */
+    LocalizedString seasonNote
+) {
+    Tour(
+        String slug,
+        LocalizedString title,
+        LocalizedString region,
+        LocalizedString summary,
+        int days,
+        int priceFromUsd,
+        String image,
+        LocalizedString imageAlt,
+        List<LocalizedString> inclusions,
+        List<TourDay> itinerary
+    ) {
+        this(slug, title, region, summary, days, priceFromUsd, image, imageAlt, inclusions, itinerary, null, null);
+    }
+}
 
 record Homestay(
     String slug,
@@ -51,8 +78,62 @@ record Homestay(
     List<LocalizedString> amenities,
     List<String> tags,
     LocalizedString hostNotes,
-    LocalizedString gettingHere
-) {}
+    LocalizedString gettingHere,
+    LocalizedString grabTip
+) {
+    Homestay(
+        String slug,
+        LocalizedString title,
+        LocalizedString city,
+        LocalizedString neighborhood,
+        LocalizedString summary,
+        int nightsHint,
+        int priceFromUsd,
+        int maxGuests,
+        int bedrooms,
+        int beds,
+        int bathrooms,
+        String propertyType,
+        double lat,
+        double lng,
+        String image,
+        LocalizedString imageAlt,
+        List<String> photos,
+        double rating,
+        int reviewCount,
+        List<LocalizedString> amenities,
+        List<String> tags,
+        LocalizedString hostNotes,
+        LocalizedString gettingHere
+    ) {
+        this(
+            slug,
+            title,
+            city,
+            neighborhood,
+            summary,
+            nightsHint,
+            priceFromUsd,
+            maxGuests,
+            bedrooms,
+            beds,
+            bathrooms,
+            propertyType,
+            lat,
+            lng,
+            image,
+            imageAlt,
+            photos,
+            rating,
+            reviewCount,
+            amenities,
+            tags,
+            hostNotes,
+            gettingHere,
+            null
+        );
+    }
+}
 
 record PackageItem(String kind, String slug) {}
 
@@ -101,6 +182,14 @@ record TourDeparturePublic(
     int seatsBooked,
     int seatsLeft,
     String notes
+) {}
+
+/** Next upcoming departure per tour (batch summary for catalog cards). */
+record TourUpcomingDeparture(
+    String tourSlug,
+    String departureId,
+    String departureDate,
+    int seatsLeft
 ) {}
 
 record TourDepartureAdmin(
@@ -153,19 +242,41 @@ record BookingInquiry(
     String hostItineraryNotes,
     String guestShareToken,
     String repliedAt,
-    String replyChannel
+    String replyChannel,
+    Boolean confirmable,
+    Boolean depositRequested,
+    String depositStatus,
+    String confirmationNumber,
+    String stripeCheckoutSessionId,
+    String stripePaymentIntentId,
+    Integer depositAmountUsd
 ) {
     static final List<String> STATUSES = List.of("new", "replied", "confirmed", "closed");
+    static final List<String> DEPOSIT_STATUSES = List.of("none", "requested", "pending", "paid");
 
     String statusOrNew() {
         return status == null || status.isBlank() ? "new" : status;
+    }
+
+    boolean isConfirmable() {
+        return Boolean.TRUE.equals(confirmable);
+    }
+
+    boolean isDepositRequested() {
+        return Boolean.TRUE.equals(depositRequested);
+    }
+
+    String depositStatusOrNone() {
+        return depositStatus == null || depositStatus.isBlank() ? "none" : depositStatus;
     }
 
     BookingInquiry withStatus(String nextStatus, String at) {
         return new BookingInquiry(
             id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
             createdAt, nextStatus, at, userId, pointsAwarded, redemptionId, discountUsd,
-            hostItineraryNotes, guestShareToken, repliedAt, replyChannel
+            hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
+            confirmable, depositRequested, depositStatus, confirmationNumber,
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
         );
     }
 
@@ -173,7 +284,9 @@ record BookingInquiry(
         return new BookingInquiry(
             id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
             createdAt, status, updatedAt, userId, points, redemptionId, discountUsd,
-            hostItineraryNotes, guestShareToken, repliedAt, replyChannel
+            hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
+            confirmable, depositRequested, depositStatus, confirmationNumber,
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
         );
     }
 
@@ -181,7 +294,9 @@ record BookingInquiry(
         return new BookingInquiry(
             id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
             createdAt, status, updatedAt, nextUserId, pointsAwarded, redemptionId, discountUsd,
-            hostItineraryNotes, guestShareToken, repliedAt, replyChannel
+            hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
+            confirmable, depositRequested, depositStatus, confirmationNumber,
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
         );
     }
 
@@ -189,7 +304,9 @@ record BookingInquiry(
         return new BookingInquiry(
             id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
             createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
-            notes, guestShareToken, repliedAt, replyChannel
+            notes, guestShareToken, repliedAt, replyChannel,
+            confirmable, depositRequested, depositStatus, confirmationNumber,
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
         );
     }
 
@@ -197,7 +314,9 @@ record BookingInquiry(
         return new BookingInquiry(
             id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
             createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
-            hostItineraryNotes, token, repliedAt, replyChannel
+            hostItineraryNotes, token, repliedAt, replyChannel,
+            confirmable, depositRequested, depositStatus, confirmationNumber,
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
         );
     }
 
@@ -205,15 +324,101 @@ record BookingInquiry(
         return new BookingInquiry(
             id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
             createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
-            hostItineraryNotes, guestShareToken, at, channel
+            hostItineraryNotes, guestShareToken, at, channel,
+            confirmable, depositRequested, depositStatus, confirmationNumber,
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
+        );
+    }
+
+    BookingInquiry withConfirmable(boolean next) {
+        return new BookingInquiry(
+            id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
+            createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
+            hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
+            next, depositRequested, depositStatus, confirmationNumber,
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
+        );
+    }
+
+    BookingInquiry withDepositRequested(boolean next) {
+        String nextDepositStatus = depositStatusOrNone();
+        if (next && !"paid".equals(nextDepositStatus) && !"pending".equals(nextDepositStatus)) {
+            nextDepositStatus = "requested";
+        }
+        if (!next && "requested".equals(nextDepositStatus)) {
+            nextDepositStatus = "none";
+        }
+        return new BookingInquiry(
+            id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
+            createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
+            hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
+            confirmable, next, nextDepositStatus, confirmationNumber,
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
+        );
+    }
+
+    BookingInquiry withDepositStatus(String next) {
+        return new BookingInquiry(
+            id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
+            createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
+            hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
+            confirmable, depositRequested, next, confirmationNumber,
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
+        );
+    }
+
+    BookingInquiry withConfirmationNumber(String number) {
+        return new BookingInquiry(
+            id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
+            createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
+            hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
+            confirmable, depositRequested, depositStatus, number,
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
+        );
+    }
+
+    BookingInquiry withStripePayment(
+        String checkoutSessionId,
+        String paymentIntentId,
+        Integer amountUsd,
+        String nextDepositStatus
+    ) {
+        return new BookingInquiry(
+            id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
+            createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
+            hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
+            confirmable, depositRequested, nextDepositStatus, confirmationNumber,
+            checkoutSessionId, paymentIntentId, amountUsd != null ? amountUsd : depositAmountUsd
         );
     }
 }
 
+record GuestBookingView(
+    @JsonUnwrapped BookingInquiry inquiry,
+    boolean canSubmitReview,
+    boolean reviewSubmitted
+) {}
+
 record BookingStatusRequest(
     @NotBlank String status,
     @Size(max = 2000) String hostItineraryNotes,
-    @Size(max = 32) String replyChannel
+    @Size(max = 32) String replyChannel,
+    Boolean confirmable,
+    Boolean depositRequested
+) {}
+
+record DepositCheckoutRequest(
+    @Size(max = 500) String successUrl,
+    @Size(max = 500) String cancelUrl
+) {}
+
+record DepositCheckoutResponse(String url, boolean stripe) {}
+
+record DepositPublicConfig(
+    boolean stripeEnabled,
+    String publishableKey,
+    int depositAmountUsd,
+    LocalizedString depositInstructions
 ) {}
 
 record DateRange(String start, String end) {}
@@ -223,6 +428,7 @@ record Availability(String slug, List<DateRange> booked) {}
 record Review(String name, String country, String date, int rating, LocalizedString text, String source) {}
 
 /** Host-moderated stay review stored in DB (not catalog samples). */
+@JsonIgnoreProperties(ignoreUnknown = true)
 record ModeratedStayReview(
     String id,
     String slug,
@@ -232,7 +438,21 @@ record ModeratedStayReview(
     int rating,
     LocalizedString text,
     boolean published,
-    String createdAt
+    String createdAt,
+    String bookingId
+) {}
+
+record GuestBookingReviewRequest(
+    @Min(1) @Max(5) int rating,
+    @NotNull LocalizedString text,
+    @Size(max = 80) String country,
+    @Size(max = 64) String slug
+) {}
+
+record GuestBookingReviewResponse(
+    String reviewId,
+    String slug,
+    boolean published
 ) {}
 
 /** Admin list row: seeded samples (read-only) or mutable moderated reviews. */
@@ -247,7 +467,8 @@ record AdminStayReview(
     boolean published,
     String source,
     boolean mutable,
-    String createdAt
+    String createdAt,
+    String bookingId
 ) {}
 
 record StayReviewUpsertRequest(
@@ -308,7 +529,15 @@ record PublicGuestQuote(
     Integer guests,
     String status,
     String hostItineraryNotes,
-    String guestMessage
+    String guestMessage,
+    String confirmationNumber,
+    boolean depositRequested,
+    String depositStatus,
+    boolean confirmable,
+    boolean canPayDeposit,
+    int depositAmountUsd,
+    boolean stripeCheckoutAvailable,
+    LocalizedString depositInstructions
 ) {}
 
 record ShareLinkResponse(String token, String path) {}

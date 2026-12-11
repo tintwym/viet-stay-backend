@@ -49,6 +49,11 @@ public class ApiController {
         return appService.publicTourDepartures(slug);
     }
 
+    @GetMapping("/tours/departures/upcoming")
+    public List<TourUpcomingDeparture> upcomingTourDepartures() {
+        return appService.publicUpcomingTourDepartures();
+    }
+
     @GetMapping("/homestays")
     public List<Homestay> homestays(
         @RequestParam(required = false) Integer guests,
@@ -134,6 +139,28 @@ public class ApiController {
         return appService.publicGuestQuote(token);
     }
 
+    @GetMapping("/deposit/config")
+    public DepositPublicConfig depositConfig() {
+        return appService.depositPublicConfig();
+    }
+
+    @PostMapping("/share/quote/{token}/deposit-checkout")
+    public DepositCheckoutResponse shareQuoteDepositCheckout(
+        @PathVariable String token,
+        @RequestBody(required = false) DepositCheckoutRequest body
+    ) {
+        return appService.startDepositCheckoutForShareToken(token, body);
+    }
+
+    @PostMapping("/webhooks/stripe")
+    public Map<String, Boolean> stripeWebhook(
+        @RequestBody String payload,
+        @RequestHeader(value = "Stripe-Signature", required = false) String signature
+    ) {
+        appService.handleStripeWebhook(payload, signature);
+        return Map.of("ok", true);
+    }
+
     @PostMapping("/auth/register")
     public GuestAuthResponse register(@Valid @RequestBody GuestRegisterRequest request, HttpServletRequest http) {
         appService.checkLoginRate(clientKey(http));
@@ -159,9 +186,38 @@ public class ApiController {
     }
 
     @GetMapping("/me/bookings")
-    public List<BookingInquiry> myBookings(@RequestHeader(value = "Authorization", required = false) String authorization) {
+    public List<GuestBookingView> myBookings(@RequestHeader(value = "Authorization", required = false) String authorization) {
         GuestUserRecord user = appService.accounts().requireGuest(authorization);
-        return appService.bookingsForUser(user.id());
+        return appService.guestBookingsForUser(user.id());
+    }
+
+    @PostMapping("/me/bookings/{id}/share")
+    public ShareLinkResponse shareMyBooking(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id
+    ) {
+        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        return appService.shareBookingForUser(user.id(), id);
+    }
+
+    @PostMapping("/me/bookings/{id}/deposit-checkout")
+    public DepositCheckoutResponse myBookingDepositCheckout(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @RequestBody(required = false) DepositCheckoutRequest body
+    ) {
+        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        return appService.startDepositCheckoutForUser(user.id(), id, body);
+    }
+
+    @PostMapping("/me/bookings/{id}/review")
+    public GuestBookingReviewResponse submitBookingReview(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody GuestBookingReviewRequest request
+    ) {
+        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        return appService.submitGuestBookingReview(user, id, request);
     }
 
     @GetMapping("/me/trip-plans")
@@ -257,7 +313,9 @@ public class ApiController {
             id,
             request.status(),
             request.hostItineraryNotes(),
-            request.replyChannel()
+            request.replyChannel(),
+            request.confirmable(),
+            request.depositRequested()
         );
     }
 

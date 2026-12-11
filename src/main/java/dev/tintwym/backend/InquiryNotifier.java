@@ -28,6 +28,25 @@ public class InquiryNotifier {
         return Map.of("telegram", telegramReady(), "email", emailReady());
     }
 
+    /** Guest email (Resend) when status becomes replied/confirmed; optional Telegram to ops inbox. */
+    public void notifyGuestStatusChange(BookingInquiry inquiry, String selectionLabel, String status) {
+        if (!emailReady() && !telegramReady()) {
+            return;
+        }
+        Thread.ofVirtual().name("inquiry-status-" + inquiry.id()).start(() -> {
+            String guestBody = guestStatusMail(inquiry, selectionLabel, status);
+            String subject = "confirmed".equals(status)
+                ? "Your trip is confirmed — An Việt"
+                : "Update on your inquiry — An Việt";
+            if (emailReady() && inquiry.email() != null && !inquiry.email().isBlank()) {
+                sendEmail(inquiry.email().trim(), subject, guestBody, null);
+            }
+            if (telegramReady()) {
+                sendTelegram(teamStatusSummary(inquiry, selectionLabel, status));
+            }
+        });
+    }
+
     public void notifyNewInquiry(BookingInquiry inquiry, String selectionLabel) {
         if (!telegramReady() && !emailReady()) {
             return;
@@ -69,6 +88,56 @@ public class InquiryNotifier {
         return text.toString();
     }
 
+    private String guestSiteUrl() {
+        String raw = Env.get("GUEST_SITE_URL", Env.get("NEXT_PUBLIC_SITE_URL", "http://localhost:3847")).trim();
+        return raw.replaceAll("/+$", "");
+    }
+
+    private String guestStatusMail(BookingInquiry inquiry, String selectionLabel, String status) {
+        String accountLink = guestSiteUrl() + "/account#trips";
+        String quoteLink = inquiry.guestShareToken() != null && !inquiry.guestShareToken().isBlank()
+            ? guestSiteUrl() + "/share/quote/" + inquiry.guestShareToken().trim()
+            : null;
+        String statusLine = "confirmed".equals(status)
+            ? "Your dates are confirmed."
+            : "We replied to your inquiry — check your trip details below.";
+        StringBuilder links = new StringBuilder().append("\nYour account: ").append(accountLink).append('\n');
+        if (quoteLink != null) {
+            links.append("Trip quote: ").append(quoteLink).append('\n');
+        }
+        if (inquiry.hostItineraryNotes() != null && !inquiry.hostItineraryNotes().isBlank()) {
+            links.append("\nHost notes:\n").append(inquiry.hostItineraryNotes().trim()).append('\n');
+        }
+        return """
+            Hi %s,
+
+            %s
+
+            %s
+            Dates: %s → %s
+            Guests: %d
+            %s
+            — An Việt team
+            """.formatted(
+            inquiry.name(),
+            statusLine,
+            selectionLabel == null ? "Interest: " + inquiry.interest() : "For: " + selectionLabel,
+            inquiry.checkIn(),
+            inquiry.checkOut(),
+            inquiry.guests() == null ? 1 : inquiry.guests(),
+            links.toString()
+        );
+    }
+
+    private String teamStatusSummary(BookingInquiry inquiry, String selectionLabel, String status) {
+        StringBuilder text = new StringBuilder()
+            .append("Inquiry ").append(inquiry.id()).append(" → ").append(status).append('\n')
+            .append("Guest: ").append(inquiry.name()).append(" <").append(inquiry.email()).append(">\n");
+        if (selectionLabel != null) text.append("For: ").append(selectionLabel).append('\n');
+        text.append("Dates: ").append(inquiry.checkIn()).append(" → ").append(inquiry.checkOut());
+        return text.toString();
+    }
+
     private String guestReply(BookingInquiry inquiry, String selectionLabel) {
         return """
             Hi %s,
@@ -87,7 +156,7 @@ public class InquiryNotifier {
             selectionLabel == null ? "Interest: " + inquiry.interest() : "For: " + selectionLabel,
             inquiry.checkIn(),
             inquiry.checkOut(),
-            inquiry.guests()
+            inquiry.guests() == null ? 1 : inquiry.guests()
         );
     }
 

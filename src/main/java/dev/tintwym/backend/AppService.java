@@ -27,24 +27,30 @@ public class AppService {
     private final List<ModeratedStayReview> moderatedStayReviews = new CopyOnWriteArrayList<>();
     private static final int AUDIT_MEMORY_CAP = 500;
     private final List<AdminAuditEntry> auditEntries = new CopyOnWriteArrayList<>();
+    private final Map<String, Tour> catalogTourOverrides = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, Homestay> catalogHomestayOverrides = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, TravelPackage> catalogPackageOverrides = new java.util.concurrent.ConcurrentHashMap<>();
     private final DatabaseStore databaseStore;
     private final GeminiTripPlanner geminiTripPlanner;
     private final RateLimiter rateLimiter;
     private final InquiryNotifier inquiryNotifier;
     private final AccountService accountService;
+    private final StripeDepositService stripeDepositService;
 
     public AppService(
         DatabaseStore databaseStore,
         GeminiTripPlanner geminiTripPlanner,
         RateLimiter rateLimiter,
         InquiryNotifier inquiryNotifier,
-        AccountService accountService
+        AccountService accountService,
+        StripeDepositService stripeDepositService
     ) {
         this.databaseStore = databaseStore;
         this.geminiTripPlanner = geminiTripPlanner;
         this.rateLimiter = rateLimiter;
         this.inquiryNotifier = inquiryNotifier;
         this.accountService = accountService;
+        this.stripeDepositService = stripeDepositService;
     }
 
     public HealthResponse health() {
@@ -93,7 +99,7 @@ public class AppService {
             validateDateRange(checkIn, checkOut);
             confirmedStayBookings().stream()
                 .filter(item -> overlaps(item.checkIn(), item.checkOut(), checkIn, checkOut))
-                .forEach(item -> unavailable.add(item.selection().substring("homestay:".length())));
+                .forEach(item -> unavailable.addAll(homestaySlugsForSelection(item.selection())));
             listCalendarBlocks(null).stream()
                 .filter(block -> overlaps(block.start(), block.end(), checkIn, checkOut))
                 .forEach(block -> unavailable.add(block.slug()));
@@ -156,7 +162,16 @@ public class AppService {
         rateLimiter.check("booking:" + clientKey, 5, 10 * 60_000L);
 
         String selection = trimToNull(request.selection());
-        if (selection != null && bookingTargets().stream().noneMatch(target -> target.value().equals(selection))) {
+        if (selection != null && selection.startsWith("package:")) {
+            String slug = selection.substring("package:".length());
+            TravelPackage pkg = getPackage(slug);
+            if (pkg == null) {
+                throw new ApiException(400, "Unknown selection");
+            }
+            if (!packageInquiryOpen(pkg)) {
+                throw new ApiException(409, "This package is not open for inquiries");
+            }
+        } else if (selection != null && bookingTargets().stream().noneMatch(target -> target.value().equals(selection))) {
             throw new ApiException(400, "Unknown selection");
         }
         if (selection != null && selection.startsWith("homestay:")) {
@@ -199,7 +214,8 @@ public class AppService {
         if (request.website() != null && !request.website().isBlank()) {
             return new BookingInquiry(
                 id, "", "", null, request.interest(), null, request.checkIn(), request.checkOut(), request.guests(),
-                null, now, "new", now, null, null, null, null, null, null, null, null
+                null, now, "new", now, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null
             );
         }
 
@@ -236,6 +252,13 @@ public class AppService {
             null,
             redemption == null ? null : redemption.id(),
             discountUsd,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
             null,
             null,
             null,
@@ -292,7 +315,9 @@ public class AppService {
         String id,
         String status,
         String hostItineraryNotes,
-        String replyChannel
+        String replyChannel,
+        @Nullable Boolean confirmable,
+        @Nullable Boolean depositRequested
     ) {
         String next = status.trim().toLowerCase(Locale.ROOT);
         if (!BookingInquiry.STATUSES.contains(next)) {
@@ -313,6 +338,10 @@ public class AppService {
                     throw new ApiException(409, "Another confirmed booking already covers these dates");
                 }
             }
+            String tourSlug = tourSlugFromBooking(current);
+            if (tourSlug != null) {
+                assertTourDepartureNotOverbooked(tourSlug, current.checkIn());
+            }
         }
         String now = Instant.now().toString();
         BookingInquiry updated = current.withStatus(next, now);
@@ -328,10 +357,19 @@ public class AppService {
                 updated = updated.withStatus("replied", now);
             }
         }
+        if (confirmable != null) {
+            updated = updated.withConfirmable(confirmable);
+        }
+        if (depositRequested != null) {
+            updated = updated.withDepositRequested(depositRequested);
+        }
         if ("confirmed".equals(next) && !"confirmed".equals(current.statusOrNew())) {
             accountService.awardForConfirmedBooking(updated);
             if (updated.userId() != null) {
                 updated = updated.withPointsAwarded(accountService.pointsPerConfirmed());
+            }
+            if (updated.confirmationNumber() == null || updated.confirmationNumber().isBlank()) {
+                updated = updated.withConfirmationNumber(stripeDepositService.newConfirmationNumber());
             }
         }
         BookingInquiry finalUpdated = updated;
@@ -342,6 +380,10 @@ public class AppService {
         String prevStatus = current.statusOrNew();
         if (!next.equals(prevStatus)) {
             recordAudit(actor, "booking.status", "booking", id, prevStatus + "→" + next);
+        }
+        String finalStatus = finalUpdated.statusOrNew();
+        if (!finalStatus.equals(prevStatus) && ("replied".equals(finalStatus) || "confirmed".equals(finalStatus))) {
+            inquiryNotifier.notifyGuestStatusChange(finalUpdated, selectionLabel(finalUpdated.selection()), finalStatus);
         }
         return finalUpdated;
     }
@@ -426,6 +468,7 @@ public class AppService {
                     false,
                     "sample",
                     false,
+                    null,
                     null
                 ));
             }
@@ -441,7 +484,8 @@ public class AppService {
             review.published(),
             "moderated",
             true,
-            review.createdAt()
+            review.createdAt(),
+            review.bookingId()
         )));
         rows.sort(Comparator
             .comparing(AdminStayReview::slug)
@@ -461,7 +505,8 @@ public class AppService {
             request.rating(),
             normalizeReviewText(request.text()),
             request.published(),
-            Instant.now().toString()
+            Instant.now().toString(),
+            null
         );
         moderatedStayReviews.add(0, review);
         if (databaseStore.isReady() && !databaseStore.saveModeratedStayReview(review)) {
@@ -491,7 +536,8 @@ public class AppService {
             request.rating(),
             normalizeReviewText(request.text()),
             request.published(),
-            existing.createdAt()
+            existing.createdAt(),
+            existing.bookingId()
         );
         moderatedStayReviews.removeIf(item -> item.id().equals(id));
         moderatedStayReviews.add(0, updated);
@@ -525,7 +571,8 @@ public class AppService {
             existing.rating(),
             existing.text(),
             published,
-            existing.createdAt()
+            existing.createdAt(),
+            existing.bookingId()
         );
         moderatedStayReviews.removeIf(item -> item.id().equals(id));
         moderatedStayReviews.add(0, updated);
@@ -585,7 +632,8 @@ public class AppService {
         }
         LocalizedString text = normalizeReviewText(request.text());
         boolean hasText = (text.en() != null && !text.en().isBlank())
-            || (text.my() != null && !text.my().isBlank());
+            || (text.my() != null && !text.my().isBlank())
+            || (text.vi() != null && !text.vi().isBlank());
         if (!hasText) {
             throw new ApiException(400, "Review text required in at least one language");
         }
@@ -593,9 +641,11 @@ public class AppService {
 
     private LocalizedString normalizeReviewText(LocalizedString text) {
         if (text == null) return new LocalizedString("", "");
+        String vi = text.vi() == null || text.vi().isBlank() ? null : text.vi().trim();
         return new LocalizedString(
             text.en() == null ? "" : text.en().trim(),
-            text.my() == null ? "" : text.my().trim()
+            text.my() == null ? "" : text.my().trim(),
+            vi
         );
     }
 
@@ -631,7 +681,8 @@ public class AppService {
             enriched.amenities(),
             enriched.tags(),
             enriched.hostNotes(),
-            enriched.gettingHere()
+            enriched.gettingHere(),
+            enriched.grabTip()
         );
     }
 
@@ -858,7 +909,25 @@ public class AppService {
     }
 
     public ShareLinkResponse ensureBookingGuestShare(String bookingId) {
+        return ensureBookingGuestShareInternal(bookingId, false);
+    }
+
+    public ShareLinkResponse shareBookingForUser(String userId, String bookingId) {
         BookingInquiry booking = requireBooking(bookingId);
+        if (!userId.equals(booking.userId())) {
+            throw new ApiException(403, "Not your inquiry");
+        }
+        if (!"confirmed".equals(booking.statusOrNew())) {
+            throw new ApiException(400, "Itinerary share is available after confirmation");
+        }
+        return ensureBookingGuestShareInternal(bookingId, true);
+    }
+
+    private ShareLinkResponse ensureBookingGuestShareInternal(String bookingId, boolean requireConfirmed) {
+        BookingInquiry booking = requireBooking(bookingId);
+        if (requireConfirmed && !"confirmed".equals(booking.statusOrNew())) {
+            throw new ApiException(400, "Itinerary share is available after confirmation");
+        }
         String token = booking.guestShareToken();
         if (token == null || token.isBlank()) {
             token = "q_" + randomToken();
@@ -872,7 +941,98 @@ public class AppService {
         if (booking == null) {
             throw new ApiException(404, "Quote not found");
         }
+        return toPublicGuestQuote(booking);
+    }
+
+    public DepositPublicConfig depositPublicConfig() {
+        return stripeDepositService.publicConfig();
+    }
+
+    public synchronized DepositCheckoutResponse startDepositCheckoutForShareToken(
+        String token,
+        @Nullable DepositCheckoutRequest body
+    ) {
+        BookingInquiry booking = findBookingByGuestShareToken(token);
+        if (booking == null) {
+            throw new ApiException(404, "Quote not found");
+        }
+        return startDepositCheckout(booking, body);
+    }
+
+    public synchronized DepositCheckoutResponse startDepositCheckoutForUser(
+        String userId,
+        String bookingId,
+        @Nullable DepositCheckoutRequest body
+    ) {
+        BookingInquiry booking = requireBooking(bookingId);
+        if (!userId.equals(booking.userId())) {
+            throw new ApiException(403, "Not your inquiry");
+        }
+        return startDepositCheckout(booking, body);
+    }
+
+    public synchronized void handleStripeWebhook(String payload, @Nullable String signatureHeader) {
+        StripeDepositService.StripePaymentEvent event =
+            stripeDepositService.parsePaymentEvent(payload, signatureHeader);
+        if (event == null) {
+            return;
+        }
+        markDepositPaid(event.bookingId(), event.sessionId(), event.paymentIntentId());
+    }
+
+    private DepositCheckoutResponse startDepositCheckout(BookingInquiry booking, @Nullable DepositCheckoutRequest body) {
+        stripeDepositService.assertDepositPayable(booking);
+        if (!stripeDepositService.stripeEnabled()) {
+            return new DepositCheckoutResponse("", false);
+        }
+        String base = guestSiteUrl();
+        String token = booking.guestShareToken();
+        String quotePath = token == null || token.isBlank() ? "/account" : "/share/quote/" + token;
+        String success = body != null && body.successUrl() != null && !body.successUrl().isBlank()
+            ? body.successUrl()
+            : base + quotePath + "?deposit=paid";
+        String cancel = body != null && body.cancelUrl() != null && !body.cancelUrl().isBlank()
+            ? body.cancelUrl()
+            : base + quotePath + "?deposit=cancelled";
+        StripeDepositService.CheckoutSession session =
+            stripeDepositService.createCheckout(booking, success, cancel);
+        BookingInquiry pending = booking.withStripePayment(
+            session.sessionId(),
+            null,
+            session.amountUsd(),
+            "pending"
+        );
+        replaceBooking(pending);
+        return new DepositCheckoutResponse(session.url(), true);
+    }
+
+    private void markDepositPaid(String bookingId, @Nullable String sessionId, @Nullable String paymentIntentId) {
+        BookingInquiry booking = findBooking(bookingId);
+        if (booking == null) {
+            return;
+        }
+        if ("paid".equals(booking.depositStatusOrNone())) {
+            return;
+        }
+        BookingInquiry paid = booking.withStripePayment(
+            sessionId != null ? sessionId : booking.stripeCheckoutSessionId(),
+            paymentIntentId != null ? paymentIntentId : booking.stripePaymentIntentId(),
+            booking.depositAmountUsd(),
+            "paid"
+        );
+        replaceBooking(paid);
+    }
+
+    private PublicGuestQuote toPublicGuestQuote(BookingInquiry booking) {
         String firstName = booking.name() == null ? "Guest" : booking.name().trim().split("\\s+")[0];
+        int depositUsd = booking.depositAmountUsd() != null
+            ? booking.depositAmountUsd()
+            : stripeDepositService.defaultDepositUsd();
+        String depositStatus = booking.depositStatusOrNone();
+        boolean canPay = booking.isDepositRequested() && !"paid".equals(depositStatus);
+        boolean stripeCheckout = canPay && stripeDepositService.stripeEnabled();
+        LocalizedString instructions = stripeDepositService.manualDepositInstructions();
+        String confirmation = "confirmed".equals(booking.statusOrNew()) ? booking.confirmationNumber() : null;
         return new PublicGuestQuote(
             firstName,
             selectionLabel(booking.selection()),
@@ -883,8 +1043,21 @@ public class AppService {
             booking.guests(),
             booking.statusOrNew(),
             booking.hostItineraryNotes(),
-            booking.message()
+            booking.message(),
+            confirmation,
+            booking.isDepositRequested(),
+            depositStatus,
+            booking.isConfirmable(),
+            canPay,
+            depositUsd,
+            stripeCheckout,
+            instructions
         );
+    }
+
+    private static String guestSiteUrl() {
+        String raw = Env.get("GUEST_SITE_URL", Env.get("NEXT_PUBLIC_SITE_URL", "http://localhost:3847")).trim();
+        return raw.replaceAll("/$", "");
     }
 
     private BookingInquiry requireBooking(String id) {
@@ -1039,6 +1212,90 @@ public class AppService {
             .toList();
     }
 
+    public List<GuestBookingView> guestBookingsForUser(String userId) {
+        return bookingsForUser(userId).stream().map(this::toGuestBookingView).toList();
+    }
+
+    public GuestBookingReviewResponse submitGuestBookingReview(
+        GuestUserRecord user,
+        String bookingId,
+        GuestBookingReviewRequest request
+    ) {
+        BookingInquiry booking = bookingsForUser(user.id()).stream()
+            .filter(item -> item.id().equals(bookingId))
+            .findFirst()
+            .orElse(null);
+        if (booking == null) {
+            throw new ApiException(404, "Booking not found");
+        }
+        if (hasReviewForBooking(booking.id())) {
+            throw new ApiException(409, "You already submitted a review for this stay");
+        }
+        if (!canGuestSubmitReview(booking)) {
+            throw new ApiException(403, "Review is not available for this booking yet");
+        }
+        List<String> staySlugs = homestaySlugsForSelection(booking.selection());
+        String slug = trimToNull(request.slug());
+        if (slug == null) {
+            slug = staySlugs.getFirst();
+        } else if (!staySlugs.contains(slug)) {
+            throw new ApiException(400, "Invalid homestay for this booking");
+        }
+        if (getHomestay(slug) == null) {
+            throw new ApiException(404, "Homestay not found");
+        }
+        String country = trimToNull(request.country());
+        if (country == null) {
+            country = "Guest";
+        }
+        String reviewMonth = booking.checkOut().length() >= 7 ? booking.checkOut().substring(0, 7) : booking.checkOut();
+        ModeratedStayReview review = new ModeratedStayReview(
+            "rev_" + Instant.now().toEpochMilli() + "_" + Integer.toHexString(ThreadLocalRandom.current().nextInt(0x1000, 0xffff)),
+            slug,
+            booking.name().trim(),
+            country,
+            reviewMonth,
+            request.rating(),
+            normalizeReviewText(request.text()),
+            false,
+            Instant.now().toString(),
+            booking.id()
+        );
+        moderatedStayReviews.add(0, review);
+        if (databaseStore.isReady() && !databaseStore.saveModeratedStayReview(review)) {
+            moderatedStayReviews.removeIf(item -> item.id().equals(review.id()));
+            throw new ApiException(503, "Could not save review");
+        }
+        return new GuestBookingReviewResponse(review.id(), review.slug(), false);
+    }
+
+    private GuestBookingView toGuestBookingView(BookingInquiry booking) {
+        boolean submitted = hasReviewForBooking(booking.id());
+        boolean canSubmit = !submitted && canGuestSubmitReview(booking);
+        return new GuestBookingView(booking, canSubmit, submitted);
+    }
+
+    private boolean hasReviewForBooking(String bookingId) {
+        if (bookingId == null || bookingId.isBlank()) return false;
+        return listModeratedStayReviews(null).stream()
+            .anyMatch(review -> bookingId.equals(review.bookingId()));
+    }
+
+    private boolean canGuestSubmitReview(BookingInquiry booking) {
+        String status = booking.statusOrNew();
+        if (!"confirmed".equals(status) && !"closed".equals(status)) {
+            return false;
+        }
+        if (homestaySlugsForSelection(booking.selection()).isEmpty()) {
+            return false;
+        }
+        try {
+            return LocalDate.parse(booking.checkOut()).isBefore(LocalDate.now());
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     public CalendarBlock createCalendarBlock(AdminContext actor, CalendarBlockRequest request) {
         validateDateRange(request.start(), request.end());
         if (getHomestay(request.slug()) == null) throw new ApiException(404, "Homestay not found");
@@ -1122,6 +1379,24 @@ public class AppService {
         return listTourDeparturesRaw(tourSlug, today).stream()
             .map(this::toPublicDeparture)
             .toList();
+    }
+
+    public List<TourUpcomingDeparture> publicUpcomingTourDepartures() {
+        String today = LocalDate.now().toString();
+        Map<String, TourUpcomingDeparture> nextByTour = new java.util.LinkedHashMap<>();
+        for (TourDeparture departure : listTourDeparturesRaw(null, today)) {
+            if (getTour(departure.tourSlug()) == null) continue;
+            nextByTour.computeIfAbsent(departure.tourSlug(), slug -> {
+                TourDeparturePublic view = toPublicDeparture(departure);
+                return new TourUpcomingDeparture(
+                    departure.tourSlug(),
+                    departure.id(),
+                    departure.departureDate(),
+                    view.seatsLeft()
+                );
+            });
+        }
+        return new ArrayList<>(nextByTour.values());
     }
 
     public List<TourDepartureAdmin> listTourDeparturesAdmin(@Nullable String tourSlug, boolean includePast) {
@@ -1293,11 +1568,30 @@ public class AppService {
         }
     }
 
+    /** Re-check seat totals when confirming (e.g. capacity reduced after inquiries were accepted). */
+    private void assertTourDepartureNotOverbooked(String tourSlug, String departureDate) {
+        if (tourSlug == null || tourSlug.isBlank()) return;
+        validateDepartureDate(departureDate);
+        List<TourDeparture> departures = listTourDeparturesRaw(tourSlug, null).stream()
+            .filter(item -> departureDate.equals(item.departureDate()))
+            .toList();
+        if (departures.isEmpty()) return;
+        TourDeparture departure = departures.getFirst();
+        int seatsBooked = departure.seatsBookedOverride() != null
+            ? departure.seatsBookedOverride()
+            : seatsFromInquiries(tourSlug, departureDate);
+        if (seatsBooked > departure.capacity()) {
+            throw new ApiException(409, "Not enough seats left for this tour departure");
+        }
+    }
+
     public Tour upsertTour(AdminContext actor, Tour tour) {
         if (tour == null || tour.slug() == null || tour.slug().isBlank()) {
             throw new ApiException(400, "Tour slug required");
         }
+        catalogTourOverrides.put(tour.slug(), tour);
         if (databaseStore.isReady() && !databaseStore.saveCatalogTour(tour)) {
+            catalogTourOverrides.remove(tour.slug());
             throw new ApiException(503, "Could not save tour");
         }
         recordAudit(actor, "catalog.upsert", "tour", tour.slug());
@@ -1305,6 +1599,7 @@ public class AppService {
     }
 
     public void deleteTour(AdminContext actor, String slug) {
+        catalogTourOverrides.remove(slug);
         if (databaseStore.isReady()) databaseStore.deleteCatalogTour(slug);
         recordAudit(actor, "catalog.delete", "tour", slug);
     }
@@ -1313,7 +1608,9 @@ public class AppService {
         if (stay == null || stay.slug() == null || stay.slug().isBlank()) {
             throw new ApiException(400, "Homestay slug required");
         }
+        catalogHomestayOverrides.put(stay.slug(), stay);
         if (databaseStore.isReady() && !databaseStore.saveCatalogHomestay(stay)) {
+            catalogHomestayOverrides.remove(stay.slug());
             throw new ApiException(503, "Could not save homestay");
         }
         recordAudit(actor, "catalog.upsert", "homestay", stay.slug());
@@ -1321,6 +1618,7 @@ public class AppService {
     }
 
     public void deleteHomestay(AdminContext actor, String slug) {
+        catalogHomestayOverrides.remove(slug);
         if (databaseStore.isReady()) databaseStore.deleteCatalogHomestay(slug);
         recordAudit(actor, "catalog.delete", "homestay", slug);
     }
@@ -1330,7 +1628,9 @@ public class AppService {
             throw new ApiException(400, "Package slug required");
         }
         validatePackageItems(travelPackage);
+        catalogPackageOverrides.put(travelPackage.slug(), travelPackage);
         if (databaseStore.isReady() && !databaseStore.saveCatalogPackage(travelPackage)) {
+            catalogPackageOverrides.remove(travelPackage.slug());
             throw new ApiException(500, "Could not save package");
         }
         recordAudit(actor, "catalog.upsert", "package", travelPackage.slug());
@@ -1338,6 +1638,7 @@ public class AppService {
     }
 
     public void deletePackage(AdminContext actor, String slug) {
+        catalogPackageOverrides.remove(slug);
         if (databaseStore.isReady()) databaseStore.deleteCatalogPackage(slug);
         recordAudit(actor, "catalog.delete", "package", slug);
     }
@@ -1348,6 +1649,7 @@ public class AppService {
         if (databaseStore.isReady()) {
             databaseStore.listCatalogTours().forEach(tour -> merged.put(tour.slug(), tour));
         }
+        catalogTourOverrides.forEach(merged::put);
         return new ArrayList<>(merged.values());
     }
 
@@ -1357,6 +1659,7 @@ public class AppService {
         if (databaseStore.isReady()) {
             databaseStore.listCatalogHomestays().forEach(stay -> merged.put(stay.slug(), stay));
         }
+        catalogHomestayOverrides.forEach(merged::put);
         return merged.values().stream().map(this::enrichHomestay).toList();
     }
 
@@ -1366,6 +1669,7 @@ public class AppService {
         if (databaseStore.isReady()) {
             databaseStore.listCatalogPackages().forEach(pkg -> merged.put(pkg.slug(), pkg));
         }
+        catalogPackageOverrides.forEach(merged::put);
         return new ArrayList<>(merged.values());
     }
 
@@ -1405,7 +1709,8 @@ public class AppService {
             stay.amenities(),
             stay.tags(),
             stay.hostNotes(),
-            fallback
+            fallback,
+            stay.grabTip()
         );
     }
 
