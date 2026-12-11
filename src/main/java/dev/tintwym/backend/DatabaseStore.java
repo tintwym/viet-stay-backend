@@ -216,6 +216,19 @@ public class DatabaseStore {
                     )
                     """);
                 statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS app_alerts (
+                      id TEXT PRIMARY KEY,
+                      payload JSONB NOT NULL,
+                      start_date DATE NOT NULL,
+                      end_date DATE NOT NULL,
+                      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE INDEX IF NOT EXISTS idx_app_alerts_dates
+                    ON app_alerts (start_date, end_date)
+                    """);
+                statement.executeUpdate("""
                     CREATE INDEX IF NOT EXISTS idx_bookings_guest_share ON bookings ((payload->>'guestShareToken'))
                     """);
                 statement.executeUpdate("""
@@ -835,6 +848,74 @@ public class DatabaseStore {
         } catch (Exception exception) {
             return List.of();
         }
+    }
+
+    public boolean saveAppAlert(AppAlert alert) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            """
+            INSERT INTO app_alerts (id, payload, start_date, end_date, updated_at)
+            VALUES (?, CAST(? AS jsonb), ?::date, ?::date, NOW())
+            ON CONFLICT (id) DO UPDATE SET
+              payload = EXCLUDED.payload,
+              start_date = EXCLUDED.start_date,
+              end_date = EXCLUDED.end_date,
+              updated_at = NOW()
+            """
+        )) {
+            statement.setString(1, alert.id());
+            statement.setString(2, objectMapper.writeValueAsString(alert));
+            statement.setString(3, alert.startDate());
+            statement.setString(4, alert.endDate());
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            System.err.println("[db] app alert save failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public boolean deleteAppAlert(String id) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "DELETE FROM app_alerts WHERE id = ?"
+        )) {
+            statement.setString(1, id);
+            return statement.executeUpdate() > 0;
+        } catch (Exception exception) {
+            return false;
+        }
+    }
+
+    public List<AppAlert> listAppAlerts() {
+        if (!ready) return List.of();
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT payload::text FROM app_alerts ORDER BY start_date ASC LIMIT 500"
+        )) {
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<AppAlert> items = new java.util.ArrayList<>();
+                while (resultSet.next()) {
+                    items.add(objectMapper.readValue(resultSet.getString(1), AppAlert.class));
+                }
+                return items;
+            }
+        } catch (Exception exception) {
+            return List.of();
+        }
+    }
+
+    public int countAppAlerts() {
+        if (!ready) return 0;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT COUNT(*) FROM app_alerts"
+        )) {
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (resultSet.next()) return resultSet.getInt(1);
+            }
+        } catch (Exception exception) {
+            return 0;
+        }
+        return 0;
     }
 
     public boolean saveCalendarBlock(CalendarBlock block) {

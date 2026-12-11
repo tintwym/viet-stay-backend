@@ -447,6 +447,43 @@ public class ApiController {
         return Map.of("ok", true);
     }
 
+    @GetMapping("/admin/alerts")
+    public List<AppAlert> adminAlerts(
+        @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        appService.requireAdmin(authorization);
+        return appService.listAppAlertsAdmin();
+    }
+
+    @PostMapping("/admin/alerts")
+    public AppAlert createAlert(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @Valid @RequestBody AppAlertRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.createAppAlert(actor, request);
+    }
+
+    @PatchMapping("/admin/alerts/{id}")
+    public AppAlert updateAlert(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody AppAlertRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.updateAppAlert(actor, id, request);
+    }
+
+    @DeleteMapping("/admin/alerts/{id}")
+    public Map<String, Boolean> deleteAlert(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        appService.deleteAppAlert(actor, id);
+        return Map.of("ok", true);
+    }
+
     @GetMapping("/admin/tour-departures")
     public List<TourDepartureAdmin> adminTourDepartures(
         @RequestHeader(value = "Authorization", required = false) String authorization,

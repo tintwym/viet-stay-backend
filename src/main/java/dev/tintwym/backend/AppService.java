@@ -25,6 +25,9 @@ public class AppService {
     private final List<CalendarBlock> calendarBlocks = new CopyOnWriteArrayList<>();
     private final List<TourDeparture> tourDepartures = new CopyOnWriteArrayList<>();
     private final List<ModeratedStayReview> moderatedStayReviews = new CopyOnWriteArrayList<>();
+    private final List<AppAlert> appAlerts = new CopyOnWriteArrayList<>();
+    private final java.util.concurrent.atomic.AtomicBoolean alertsSeeded =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
     private static final int AUDIT_MEMORY_CAP = 500;
     private final List<AdminAuditEntry> auditEntries = new CopyOnWriteArrayList<>();
     private final Map<String, Tour> catalogTourOverrides = new java.util.concurrent.ConcurrentHashMap<>();
@@ -51,6 +54,7 @@ public class AppService {
         this.inquiryNotifier = inquiryNotifier;
         this.accountService = accountService;
         this.stripeDepositService = stripeDepositService;
+        ensureAlertsSeeded();
     }
 
     public HealthResponse health() {
@@ -129,12 +133,159 @@ public class AppService {
     }
 
     public List<AppAlert> publicAlerts(@Nullable String from, @Nullable String to) {
+        ensureAlertsSeeded();
         LocalDate start = parseAlertDate(from, LocalDate.now().minusDays(7));
         LocalDate end = parseAlertDate(to, LocalDate.now().plusDays(90));
         if (end.isBefore(start)) {
             throw new ApiException(400, "Invalid alert date range");
         }
-        return AlertCatalog.overlapping(start, end);
+        return listAppAlertsMerged().stream()
+            .filter(AppAlert::isEnabled)
+            .filter(alert -> !LocalDate.parse(alert.endDate()).isBefore(start)
+                && !LocalDate.parse(alert.startDate()).isAfter(end))
+            .sorted(Comparator.comparing(AppAlert::startDate))
+            .toList();
+    }
+
+    public List<AppAlert> listAppAlertsAdmin() {
+        ensureAlertsSeeded();
+        return listAppAlertsMerged().stream()
+            .sorted(Comparator.comparing(AppAlert::startDate).thenComparing(AppAlert::id))
+            .toList();
+    }
+
+    public AppAlert createAppAlert(AdminContext actor, AppAlertRequest request) {
+        AppAlert alert = buildAlertFromRequest(
+            "alert_" + Instant.now().toEpochMilli() + "_"
+                + Integer.toHexString(ThreadLocalRandom.current().nextInt(0x1000, 0xffff)),
+            request
+        );
+        appAlerts.removeIf(item -> item.id().equals(alert.id()));
+        appAlerts.add(0, alert);
+        if (databaseStore.isReady() && !databaseStore.saveAppAlert(alert)) {
+            appAlerts.removeIf(item -> item.id().equals(alert.id()));
+            throw new ApiException(503, "Could not save alert");
+        }
+        recordAudit(actor, "alert.create", "app_alert", alert.id(), alert.kind());
+        return alert;
+    }
+
+    public AppAlert updateAppAlert(AdminContext actor, String id, AppAlertRequest request) {
+        AppAlert existing = listAppAlertsMerged().stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElse(null);
+        if (existing == null) throw new ApiException(404, "Alert not found");
+        AppAlert updated = buildAlertFromRequest(existing.id(), request);
+        appAlerts.removeIf(item -> item.id().equals(id));
+        appAlerts.add(0, updated);
+        if (databaseStore.isReady() && !databaseStore.saveAppAlert(updated)) {
+            throw new ApiException(503, "Could not update alert");
+        }
+        recordAudit(actor, "alert.update", "app_alert", id, updated.kind());
+        return updated;
+    }
+
+    public void deleteAppAlert(AdminContext actor, String id) {
+        AppAlert existing = listAppAlertsMerged().stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElse(null);
+        if (existing == null) throw new ApiException(404, "Alert not found");
+        appAlerts.removeIf(item -> item.id().equals(id));
+        if (databaseStore.isReady()) {
+            databaseStore.deleteAppAlert(id);
+        }
+        recordAudit(actor, "alert.delete", "app_alert", id, existing.kind());
+    }
+
+    private AppAlert buildAlertFromRequest(String id, AppAlertRequest request) {
+        String kind = normalizeAlertKind(request.kind());
+        String severity = normalizeAlertSeverity(request.severity());
+        validateAlertDateRange(request.startDate(), request.endDate());
+        LocalizedString title = requireLocalized(request.title(), "title");
+        LocalizedString body = requireLocalized(request.body(), "body");
+        boolean enabled = request.enabled() == null || request.enabled();
+        return new AppAlert(
+            id,
+            kind,
+            title,
+            body,
+            request.startDate().trim(),
+            request.endDate().trim(),
+            severity,
+            enabled
+        );
+    }
+
+    private static String normalizeAlertKind(String raw) {
+        String key = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if (!Set.of("holiday", "travel", "ops").contains(key)) {
+            throw new ApiException(400, "kind must be holiday, travel, or ops");
+        }
+        return key;
+    }
+
+    private static String normalizeAlertSeverity(String raw) {
+        String key = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if (!Set.of("info", "warn").contains(key)) {
+            throw new ApiException(400, "severity must be info or warn");
+        }
+        return key;
+    }
+
+    private static LocalizedString requireLocalized(LocalizedString value, String field) {
+        if (value == null || value.en() == null || value.en().isBlank()
+            || value.my() == null || value.my().isBlank()) {
+            throw new ApiException(400, field + " needs English and Myanmar text");
+        }
+        return new LocalizedString(value.en().trim(), value.my().trim(), value.vi());
+    }
+
+    private void validateAlertDateRange(String startDate, String endDate) {
+        try {
+            LocalDate start = LocalDate.parse(startDate.trim());
+            LocalDate end = LocalDate.parse(endDate.trim());
+            if (end.isBefore(start)) {
+                throw new ApiException(400, "endDate must be on or after startDate");
+            }
+        } catch (ApiException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new ApiException(400, "Invalid alert dates");
+        }
+    }
+
+    private void ensureAlertsSeeded() {
+        if (!alertsSeeded.compareAndSet(false, true)) {
+            return;
+        }
+        List<AppAlert> db = databaseStore.isReady() ? databaseStore.listAppAlerts() : List.of();
+        if (!db.isEmpty()) {
+            appAlerts.clear();
+            appAlerts.addAll(db);
+            return;
+        }
+        if (!appAlerts.isEmpty()) {
+            return;
+        }
+        for (AppAlert seed : AlertCatalog.all()) {
+            appAlerts.add(seed);
+            if (databaseStore.isReady()) {
+                databaseStore.saveAppAlert(seed);
+            }
+        }
+    }
+
+    private List<AppAlert> listAppAlertsMerged() {
+        List<AppAlert> db = databaseStore.isReady() ? databaseStore.listAppAlerts() : List.of();
+        if (db.isEmpty()) {
+            return List.copyOf(appAlerts);
+        }
+        Map<String, AppAlert> merged = new java.util.LinkedHashMap<>();
+        db.forEach(item -> merged.put(item.id(), item));
+        appAlerts.forEach(item -> merged.putIfAbsent(item.id(), item));
+        return new ArrayList<>(merged.values());
     }
 
     private static LocalDate parseAlertDate(@Nullable String raw, LocalDate fallback) {

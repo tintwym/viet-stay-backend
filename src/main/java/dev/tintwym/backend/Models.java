@@ -193,7 +193,7 @@ record Homestay(
     }
 }
 
-/** In-app alert: Vietnam public holidays + travel notices. */
+/** In-app alert: Vietnam public holidays + travel notices (admin-managed). */
 record AppAlert(
     String id,
     /** holiday | travel | ops */
@@ -205,7 +205,35 @@ record AppAlert(
     /** Inclusive ISO date YYYY-MM-DD */
     String endDate,
     /** info | warn */
-    String severity
+    String severity,
+    /** When false, hidden from guests. Null means enabled. */
+    Boolean enabled
+) {
+    AppAlert(
+        String id,
+        String kind,
+        LocalizedString title,
+        LocalizedString body,
+        String startDate,
+        String endDate,
+        String severity
+    ) {
+        this(id, kind, title, body, startDate, endDate, severity, true);
+    }
+
+    boolean isEnabled() {
+        return enabled == null || enabled;
+    }
+}
+
+record AppAlertRequest(
+    @NotBlank String kind,
+    @NotNull LocalizedString title,
+    @NotNull LocalizedString body,
+    @NotBlank String startDate,
+    @NotBlank String endDate,
+    @NotBlank String severity,
+    Boolean enabled
 ) {}
 
 record PackageItem(String kind, String slug) {}

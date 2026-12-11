@@ -1,11 +1,12 @@
 package dev.tintwym.backend;
 
-import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
-/** Seed calendar for Vietnam public holidays + travel notices (in-app alerts). */
+/**
+ * Default seed rows for Vietnam holidays + travel notices.
+ * Copied into DB/memory on first boot; afterward admins edit via /api/admin/alerts.
+ */
 final class AlertCatalog {
     private AlertCatalog() {}
 
@@ -106,15 +107,6 @@ final class AlertCatalog {
         return List.copyOf(rows);
     }
 
-    /** Alerts whose date range overlaps [from, to] inclusive. */
-    static List<AppAlert> overlapping(LocalDate from, LocalDate to) {
-        return all().stream()
-            .filter(alert -> !LocalDate.parse(alert.endDate()).isBefore(from)
-                && !LocalDate.parse(alert.startDate()).isAfter(to))
-            .sorted(Comparator.comparing(AppAlert::startDate))
-            .toList();
-    }
-
     private static AppAlert holiday(
         String id,
         String start,
@@ -131,7 +123,8 @@ final class AlertCatalog {
             new LocalizedString(bodyEn, bodyMy),
             start,
             end,
-            "warn"
+            "warn",
+            true
         );
     }
 
@@ -151,7 +144,8 @@ final class AlertCatalog {
             new LocalizedString(bodyEn, bodyMy),
             start,
             end,
-            "info"
+            "info",
+            true
         );
     }
 }
