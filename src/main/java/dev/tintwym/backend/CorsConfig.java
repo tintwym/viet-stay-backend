@@ -14,7 +14,7 @@ public class CorsConfig {
     WebMvcConfigurer corsConfigurer() {
         String configured = Env.get(
             "CORS_ORIGIN",
-            "http://localhost:3847,http://127.0.0.1:3847,http://localhost:3848,http://127.0.0.1:3848,http://localhost:8081,http://127.0.0.1:8081,https://viet-stay.vercel.app,https://viet-stay-admin.vercel.app"
+            "http://localhost:3847,http://127.0.0.1:3847,http://localhost:3848,http://127.0.0.1:3848,http://localhost:8081,http://127.0.0.1:8081,http://localhost:8082,http://127.0.0.1:8082,https://viet-stay.vercel.app,https://viet-stay-admin.vercel.app"
         );
         List<String> origins = Arrays.stream(configured.split(","))
             .map(String::trim)
