@@ -10,6 +10,11 @@ import org.springframework.stereotype.Component;
 public class RateLimiter {
     private final Map<String, Deque<Long>> hits = new ConcurrentHashMap<>();
 
+    /** Clears all buckets — used by integration tests that share one Spring context. */
+    public void clear() {
+        hits.clear();
+    }
+
     /** Throws 429 once {@code key} has made {@code limit} calls inside {@code windowMillis}. */
     public void check(String key, int limit, long windowMillis) {
         long now = System.currentTimeMillis();

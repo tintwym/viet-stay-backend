@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -90,21 +91,37 @@ public class AccountService {
         return new GuestAuthResponse(true, createGuestSession(user.id()), toProfile(user));
     }
 
-    public void logout(String authorization) {
-        String token = bearer(authorization);
+    public void logout(String authorization, @Nullable String cookieToken) {
+        String token = resolvePresentedToken(authorization, cookieToken);
         if (token.isBlank()) return;
         sessions.remove(token);
         databaseStore.deleteSession(token);
     }
 
-    public GuestUserRecord requireGuest(String authorization) {
-        String token = bearer(authorization);
+    /** @deprecated Prefer {@link #logout(String, String)} with cookie support. */
+    public void logout(String authorization) {
+        logout(authorization, null);
+    }
+
+    public GuestUserRecord requireGuest(String authorization, @Nullable String cookieToken) {
+        String token = resolvePresentedToken(authorization, cookieToken);
         if (token.isBlank()) throw new ApiException(401, "Unauthorized");
         String userId = resolveGuestSessionUserId(token);
         if (userId == null) throw new ApiException(401, "Unauthorized");
         GuestUserRecord user = findUserById(userId);
         if (user == null) throw new ApiException(401, "Unauthorized");
         return user;
+    }
+
+    /** Bearer-only overload for call sites that already resolved the token channel. */
+    public GuestUserRecord requireGuest(String authorization) {
+        return requireGuest(authorization, null);
+    }
+
+    private static String resolvePresentedToken(String authorization, @Nullable String cookieToken) {
+        String token = bearer(authorization);
+        if (!token.isBlank()) return token;
+        return cookieToken == null ? "" : cookieToken.trim();
     }
 
     public GuestProfile profile(GuestUserRecord user) {

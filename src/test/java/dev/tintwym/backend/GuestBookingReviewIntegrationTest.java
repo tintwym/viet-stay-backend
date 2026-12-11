@@ -27,11 +27,15 @@ class GuestBookingReviewIntegrationTest {
     @Autowired
     WebApplicationContext context;
 
+    @Autowired
+    RateLimiter rateLimiter;
+
     MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         System.setProperty("ADMIN_PASSWORD", "p3-smoke-admin");
+        rateLimiter.clear();
         mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
     }
 

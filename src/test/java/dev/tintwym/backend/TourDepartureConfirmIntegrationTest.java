@@ -33,10 +33,14 @@ class TourDepartureConfirmIntegrationTest {
 
     String departureId;
 
+    @Autowired
+    RateLimiter rateLimiter;
+
     @BeforeEach
     void setUp() throws Exception {
         System.setProperty("ADMIN_PASSWORD", "p3-smoke-admin");
         System.setProperty("TRUST_PROXY", "true");
+        rateLimiter.clear();
         mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
         String adminToken = adminLogin();
         MvcResult created = mockMvc.perform(

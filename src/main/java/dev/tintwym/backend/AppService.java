@@ -1,11 +1,13 @@
 package dev.tintwym.backend;
 
 import org.springframework.lang.Nullable;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -39,6 +41,7 @@ public class AppService {
     private final InquiryNotifier inquiryNotifier;
     private final AccountService accountService;
     private final StripeDepositService stripeDepositService;
+    private final SecureRandom secureRandom = new SecureRandom();
 
     public AppService(
         DatabaseStore databaseStore,
@@ -338,7 +341,20 @@ public class AppService {
         return packages().stream().filter(item -> item.slug().equals(slug)).findFirst().orElse(null);
     }
 
-    public BookingInquiry createBooking(BookingRequest request, String clientKey, @Nullable String authorization) {
+    public BookingInquiry createBooking(
+        BookingRequest request,
+        String clientKey,
+        @Nullable String authorization
+    ) {
+        return createBooking(request, clientKey, authorization, null);
+    }
+
+    public BookingInquiry createBooking(
+        BookingRequest request,
+        String clientKey,
+        @Nullable String authorization,
+        @Nullable String cookieToken
+    ) {
         validateDateRange(request.checkIn(), request.checkOut());
         if (!List.of("tour", "homestay", "both", "package").contains(request.interest())) {
             throw new ApiException(400, "Invalid booking interest");
@@ -387,10 +403,7 @@ public class AppService {
             assertTourDepartureCapacity(slug, request.checkIn(), request.guests());
         }
 
-        GuestUserRecord guest = null;
-        if (authorization != null && !authorization.isBlank()) {
-            guest = accountService.requireGuest(authorization);
-        }
+        GuestUserRecord guest = optionalGuest(authorization, cookieToken);
 
         String now = Instant.now().toString();
         String id = "bk_" + Instant.now().toEpochMilli() + "_" + Integer.toHexString(ThreadLocalRandom.current().nextInt(0x1000, 0xffff));
@@ -880,6 +893,11 @@ public class AppService {
         rateLimiter.check("login:" + clientKey, 10, 15 * 60_000L);
     }
 
+    /** Stricter than guest login — admin surface is higher value. */
+    public void checkAdminLoginRate(String clientKey) {
+        rateLimiter.check("admin-login:" + clientKey, 5, 15 * 60_000L);
+    }
+
     public Map<String, Boolean> notifyChannels() {
         return inquiryNotifier.channels();
     }
@@ -942,15 +960,17 @@ public class AppService {
     }
 
     public TripPlanResponse createTripPlan(TripPlanRequest request, @Nullable String authorization) {
+        return createTripPlan(request, authorization, null);
+    }
+
+    public TripPlanResponse createTripPlan(
+        TripPlanRequest request,
+        @Nullable String authorization,
+        @Nullable String cookieToken
+    ) {
         validateDateRange(request.checkIn(), request.checkOut());
-        String userId = null;
-        if (authorization != null && !authorization.isBlank()) {
-            try {
-                userId = accountService.requireGuest(authorization).id();
-            } catch (ApiException ignored) {
-                userId = null;
-            }
-        }
+        GuestUserRecord guest = optionalGuest(authorization, cookieToken);
+        String userId = guest != null ? guest.id() : null;
 
         TripPlanResponse aiPlan = geminiTripPlanner.generate(request, tours(), allHomestays());
         if (aiPlan != null) {
@@ -1356,9 +1376,26 @@ public class AppService {
         );
     }
 
+    /** High-entropy share/quote tokens (32 random bytes → 64 hex chars). */
     private String randomToken() {
-        return Integer.toHexString(ThreadLocalRandom.current().nextInt(0x1000_0000, 0x7fff_ffff))
-            + Integer.toHexString(ThreadLocalRandom.current().nextInt(0x1000, 0xffff));
+        byte[] buffer = new byte[32];
+        secureRandom.nextBytes(buffer);
+        return HexFormat.of().formatHex(buffer);
+    }
+
+    private @Nullable GuestUserRecord optionalGuest(
+        @Nullable String authorization,
+        @Nullable String cookieToken
+    ) {
+        boolean hasBearer = authorization != null && !authorization.isBlank();
+        boolean hasCookie = cookieToken != null && !cookieToken.isBlank();
+        if (!hasBearer && !hasCookie) return null;
+        try {
+            return accountService.requireGuest(authorization, cookieToken);
+        } catch (ApiException exception) {
+            if (exception.status() == 401) return null;
+            throw exception;
+        }
     }
 
     public AdminLoginResponse login(String email, String password) {

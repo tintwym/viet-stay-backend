@@ -27,7 +27,9 @@ public class CorsConfig {
                 registry.addMapping("/api/**")
                     .allowedOrigins(origins.toArray(String[]::new))
                     .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-                    .allowedHeaders("*");
+                    .allowedHeaders("*")
+                    .allowCredentials(true)
+                    .exposedHeaders("Set-Cookie");
             }
         };
     }

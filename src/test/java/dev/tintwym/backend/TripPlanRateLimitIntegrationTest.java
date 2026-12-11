@@ -26,10 +26,14 @@ class TripPlanRateLimitIntegrationTest {
     @Autowired
     WebApplicationContext context;
 
+    @Autowired
+    RateLimiter rateLimiter;
+
     MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
+        rateLimiter.clear();
         mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
     }
 

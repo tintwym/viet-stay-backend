@@ -30,12 +30,16 @@ class InquiryFlowIntegrationTest {
     @Autowired
     WebApplicationContext context;
 
+    @Autowired
+    RateLimiter rateLimiter;
+
     MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         System.setProperty("ADMIN_PASSWORD", "p3-smoke-admin");
         System.setProperty("TRUST_PROXY", "true");
+        rateLimiter.clear();
         mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
     }
 

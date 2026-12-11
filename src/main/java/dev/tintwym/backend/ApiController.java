@@ -1,6 +1,7 @@
 package dev.tintwym.backend;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
@@ -123,7 +124,12 @@ public class ApiController {
         HttpServletRequest http,
         @RequestHeader(value = "Authorization", required = false) String authorization
     ) {
-        BookingInquiry inquiry = appService.createBooking(request, clientKey(http), authorization);
+        BookingInquiry inquiry = appService.createBooking(
+            request,
+            clientKey(http),
+            authorization,
+            SessionCookies.readGuest(http)
+        );
         return Map.of(
             "ok", true,
             "inquiry", Map.of("id", inquiry.id(), "createdAt", inquiry.createdAt())
@@ -137,7 +143,7 @@ public class ApiController {
         @RequestHeader(value = "Authorization", required = false) String authorization
     ) {
         appService.checkTripPlanRate(tripPlanRateKey(http, authorization));
-        return appService.createTripPlan(request, authorization);
+        return appService.createTripPlan(request, authorization, SessionCookies.readGuest(http));
     }
 
     @GetMapping("/share/plan/{token}")
@@ -173,84 +179,114 @@ public class ApiController {
     }
 
     @PostMapping("/auth/register")
-    public GuestAuthResponse register(@Valid @RequestBody GuestRegisterRequest request, HttpServletRequest http) {
+    public GuestAuthResponse register(
+        @Valid @RequestBody GuestRegisterRequest request,
+        HttpServletRequest http,
+        HttpServletResponse response
+    ) {
         appService.checkLoginRate(clientKey(http));
-        return appService.accounts().register(request);
+        GuestAuthResponse auth = appService.accounts().register(request);
+        SessionCookies.writeGuest(response, auth.token());
+        return auth;
     }
 
     @PostMapping("/auth/login")
-    public GuestAuthResponse guestLogin(@Valid @RequestBody GuestLoginRequest request, HttpServletRequest http) {
+    public GuestAuthResponse guestLogin(
+        @Valid @RequestBody GuestLoginRequest request,
+        HttpServletRequest http,
+        HttpServletResponse response
+    ) {
         appService.checkLoginRate(clientKey(http));
-        return appService.accounts().login(request);
+        GuestAuthResponse auth = appService.accounts().login(request);
+        SessionCookies.writeGuest(response, auth.token());
+        return auth;
     }
 
     @PostMapping("/auth/logout")
-    public Map<String, Boolean> guestLogout(@RequestHeader(value = "Authorization", required = false) String authorization) {
-        appService.accounts().logout(authorization);
+    public Map<String, Boolean> guestLogout(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
+        HttpServletResponse response
+    ) {
+        appService.accounts().logout(authorization, SessionCookies.readGuest(http));
+        SessionCookies.clearGuest(response);
         return Map.of("ok", true);
     }
 
     @GetMapping("/auth/me")
-    public GuestProfile me(@RequestHeader(value = "Authorization", required = false) String authorization) {
-        GuestUserRecord user = appService.accounts().requireGuest(authorization);
-        return appService.accounts().profile(user);
+    public GuestProfile me(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        return appService.accounts().profile(requireGuest(http, authorization));
     }
 
     @GetMapping("/me/bookings")
-    public List<GuestBookingView> myBookings(@RequestHeader(value = "Authorization", required = false) String authorization) {
-        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+    public List<GuestBookingView> myBookings(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
         return appService.guestBookingsForUser(user.id());
     }
 
     @PostMapping("/me/bookings/{id}/share")
     public ShareLinkResponse shareMyBooking(
         @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
         @PathVariable String id
     ) {
-        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        GuestUserRecord user = requireGuest(http, authorization);
         return appService.shareBookingForUser(user.id(), id);
     }
 
     @PostMapping("/me/bookings/{id}/deposit-checkout")
     public DepositCheckoutResponse myBookingDepositCheckout(
         @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
         @PathVariable String id,
         @RequestBody(required = false) DepositCheckoutRequest body
     ) {
-        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        GuestUserRecord user = requireGuest(http, authorization);
         return appService.startDepositCheckoutForUser(user.id(), id, body);
     }
 
     @PostMapping("/me/bookings/{id}/review")
     public GuestBookingReviewResponse submitBookingReview(
         @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
         @PathVariable String id,
         @Valid @RequestBody GuestBookingReviewRequest request
     ) {
-        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        GuestUserRecord user = requireGuest(http, authorization);
         return appService.submitGuestBookingReview(user, id, request);
     }
 
     @GetMapping("/me/trip-plans")
-    public List<TripPlanResponse> myTripPlans(@RequestHeader(value = "Authorization", required = false) String authorization) {
-        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+    public List<TripPlanResponse> myTripPlans(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
         return appService.tripPlansForUser(user.id());
     }
 
     @PostMapping("/me/trip-plans/{id}/share")
     public ShareLinkResponse shareMyTripPlan(
         @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
         @PathVariable String id
     ) {
-        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        GuestUserRecord user = requireGuest(http, authorization);
         return appService.shareTripPlan(user.id(), id);
     }
 
     @PostMapping("/auth/verify-email/request")
     public Map<String, Boolean> requestVerifyEmail(
-        @RequestHeader(value = "Authorization", required = false) String authorization
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
     ) {
-        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        GuestUserRecord user = requireGuest(http, authorization);
         appService.accounts().requestEmailVerification(user);
         return Map.of("ok", true);
     }
@@ -262,44 +298,55 @@ public class ApiController {
     }
 
     @GetMapping("/me/ledger")
-    public List<PointLedgerEntry> myLedger(@RequestHeader(value = "Authorization", required = false) String authorization) {
-        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+    public List<PointLedgerEntry> myLedger(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
         return appService.accounts().ledgerFor(user.id());
     }
 
     @GetMapping("/me/redemptions")
-    public List<Redemption> myRedemptions(@RequestHeader(value = "Authorization", required = false) String authorization) {
-        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+    public List<Redemption> myRedemptions(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
         return appService.accounts().listRedemptionsForUser(user.id());
     }
 
     @PostMapping("/me/redeem")
     public Redemption redeem(
         @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
         @Valid @RequestBody RedeemRequestBody body
     ) {
-        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        GuestUserRecord user = requireGuest(http, authorization);
         return appService.accounts().requestRedeem(user, body);
     }
 
     @GetMapping("/me/saved")
-    public List<SavedItem> mySaved(@RequestHeader(value = "Authorization", required = false) String authorization) {
-        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+    public List<SavedItem> mySaved(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
         return appService.accounts().getSaved(user.id());
     }
 
     @PutMapping("/me/saved")
     public List<SavedItem> putSaved(
         @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
         @Valid @RequestBody SavedItemsRequest body
     ) {
-        GuestUserRecord user = appService.accounts().requireGuest(authorization);
+        GuestUserRecord user = requireGuest(http, authorization);
         return appService.accounts().putSaved(user.id(), body.items());
     }
 
     @PostMapping("/admin/login")
     public AdminLoginResponse adminLogin(@Valid @RequestBody AdminLoginRequest request, HttpServletRequest http) {
-        appService.checkLoginRate(clientKey(http));
+        appService.checkAdminLoginRate(clientKey(http));
         return appService.login(request.email(), request.password());
     }
 
@@ -649,6 +696,10 @@ public class ApiController {
         return Map.of("ok", true);
     }
 
+    private GuestUserRecord requireGuest(HttpServletRequest http, String authorization) {
+        return appService.accounts().requireGuest(authorization, SessionCookies.readGuest(http));
+    }
+
     private AdminContext requireMutation(String authorization) {
         AdminContext context = appService.requireAdmin(authorization);
         if ("viewer".equals(context.role())) {
@@ -658,13 +709,11 @@ public class ApiController {
     }
 
     private String tripPlanRateKey(HttpServletRequest http, String authorization) {
-        if (authorization != null && !authorization.isBlank()) {
-            try {
-                GuestUserRecord user = appService.accounts().requireGuest(authorization);
-                return "user:" + user.id();
-            } catch (ApiException ignored) {
-                // Expired or invalid session — fall back to IP rate key.
-            }
+        try {
+            GuestUserRecord user = requireGuest(http, authorization);
+            return "user:" + user.id();
+        } catch (ApiException ignored) {
+            // Expired or invalid session — fall back to IP rate key.
         }
         return clientKey(http);
     }
