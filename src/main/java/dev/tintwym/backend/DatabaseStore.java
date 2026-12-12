@@ -305,6 +305,27 @@ public class DatabaseStore {
         }
     }
 
+    /** Bookings with created_at in [fromInclusive, toExclusive). No row cap — for analytics. */
+    public List<BookingInquiry> listBookingsBetween(String fromInclusiveIso, String toExclusiveIso) {
+        if (!ready) return List.of();
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT payload::text FROM bookings WHERE created_at >= ?::timestamptz AND created_at < ?::timestamptz ORDER BY created_at ASC"
+        )) {
+            statement.setString(1, fromInclusiveIso);
+            statement.setString(2, toExclusiveIso);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<BookingInquiry> items = new java.util.ArrayList<>();
+                while (resultSet.next()) {
+                    items.add(objectMapper.readValue(resultSet.getString(1), BookingInquiry.class));
+                }
+                return items;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] list bookings between failed: " + exception.getMessage());
+            return List.of();
+        }
+    }
+
     public boolean updateBooking(BookingInquiry inquiry) {
         if (!ready) return false;
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
@@ -381,6 +402,27 @@ public class DatabaseStore {
             return items;
         } catch (Exception exception) {
             System.err.println("[db] list trip plans failed: " + exception.getMessage());
+            return List.of();
+        }
+    }
+
+    /** Trip plans with created_at in [fromInclusive, toExclusive). No row cap — for analytics. */
+    public List<TripPlanResponse> listTripPlansBetween(String fromInclusiveIso, String toExclusiveIso) {
+        if (!ready) return List.of();
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT plan::text FROM trip_plans WHERE created_at >= ?::timestamptz AND created_at < ?::timestamptz ORDER BY created_at ASC"
+        )) {
+            statement.setString(1, fromInclusiveIso);
+            statement.setString(2, toExclusiveIso);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<TripPlanResponse> items = new java.util.ArrayList<>();
+                while (resultSet.next()) {
+                    items.add(objectMapper.readValue(resultSet.getString(1), TripPlanResponse.class));
+                }
+                return items;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] list trip plans between failed: " + exception.getMessage());
             return List.of();
         }
     }
@@ -573,6 +615,30 @@ public class DatabaseStore {
             System.err.println("[db] list users failed: " + exception.getMessage());
             return List.of();
         }
+    }
+
+    public List<GuestUserRecord> listUsersBetween(String fromInclusiveIso, String toExclusiveIso) {
+        if (!ready) return List.of();
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT payload::text FROM users WHERE created_at >= ?::timestamptz AND created_at < ?::timestamptz ORDER BY created_at ASC"
+        )) {
+            statement.setString(1, fromInclusiveIso);
+            statement.setString(2, toExclusiveIso);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<GuestUserRecord> items = new java.util.ArrayList<>();
+                while (resultSet.next()) {
+                    items.add(objectMapper.readValue(resultSet.getString(1), GuestUserRecord.class));
+                }
+                return items;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] list users between failed: " + exception.getMessage());
+            return List.of();
+        }
+    }
+
+    public int countUsers() {
+        return count("SELECT COUNT(*) FROM users");
     }
 
     public boolean saveSession(String token, String userId, String expiresAtIso) {

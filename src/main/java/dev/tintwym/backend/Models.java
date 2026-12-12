@@ -2,6 +2,7 @@ package dev.tintwym.backend;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Max;
@@ -653,6 +654,40 @@ record HealthResponse(
     int tripPlans,
     boolean aiConfigured,
     boolean database
+) {}
+
+record AdminAnalyticsSelectionCount(String key, int count) {}
+
+record AdminAnalyticsDailyPoint(String date, int inquiries, int plans) {}
+
+record AdminAnalyticsInterestMix(
+    int tour,
+    int homestay,
+    int both,
+    @JsonProperty("package") int packageInterest
+) {}
+
+record AdminAnalyticsResponse(
+    String from,
+    String to,
+    int inquiries,
+    int statusNew,
+    int statusReplied,
+    int statusConfirmed,
+    int statusClosed,
+    int repliedRate,
+    int confirmRate,
+    double avgNights,
+    int depositsPaidCount,
+    int depositsPaidUsd,
+    int tripPlans,
+    int tripPlansAi,
+    int tripPlansSample,
+    int guestsTotal,
+    int guestsNew,
+    AdminAnalyticsInterestMix interestMix,
+    List<AdminAnalyticsSelectionCount> topSelections,
+    List<AdminAnalyticsDailyPoint> dailyVolume
 ) {}
 
 record AdminLoginRequest(String email, @NotBlank String password) {}

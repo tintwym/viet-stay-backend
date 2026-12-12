@@ -4,15 +4,19 @@ import org.springframework.lang.Nullable;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.stereotype.Service;
@@ -2003,6 +2007,216 @@ public class AppService {
             return databaseStore.listTripPlans();
         }
         return tripPlans.stream().sorted(Comparator.comparing(TripPlanResponse::createdAt).reversed()).toList();
+    }
+
+    /**
+     * Period analytics for admin dashboard. {@code from}/{@code to} are ISO-8601 instants or dates
+     * (yyyy-MM-dd). Defaults to last 30 days ending now. {@code to} is exclusive when a date-only.
+     */
+    public AdminAnalyticsResponse adminAnalytics(@Nullable String fromRaw, @Nullable String toRaw) {
+        Instant now = Instant.now();
+        Instant toExclusive = parseAnalyticsBound(toRaw, now.plus(1, ChronoUnit.DAYS));
+        Instant fromInclusive = parseAnalyticsBound(fromRaw, toExclusive.minus(30, ChronoUnit.DAYS));
+        if (!fromInclusive.isBefore(toExclusive)) {
+            throw new ApiException(400, "from must be before to");
+        }
+        // Cap range at 366 days to keep scans bounded.
+        if (ChronoUnit.DAYS.between(fromInclusive, toExclusive) > 366) {
+            throw new ApiException(400, "Range cannot exceed 366 days");
+        }
+
+        String fromIso = fromInclusive.toString();
+        String toIso = toExclusive.toString();
+
+        List<BookingInquiry> periodBookings;
+        List<TripPlanResponse> periodPlans;
+        List<GuestUserRecord> periodGuests;
+        int guestsTotal;
+
+        if (databaseStore.isReady()) {
+            periodBookings = databaseStore.listBookingsBetween(fromIso, toIso);
+            periodPlans = databaseStore.listTripPlansBetween(fromIso, toIso);
+            periodGuests = databaseStore.listUsersBetween(fromIso, toIso);
+            guestsTotal = databaseStore.countUsers();
+        } else {
+            periodBookings = bookings.stream()
+                .filter(item -> inAnalyticsRange(item.createdAt(), fromInclusive, toExclusive))
+                .sorted(Comparator.comparing(BookingInquiry::createdAt))
+                .toList();
+            periodPlans = tripPlans.stream()
+                .filter(item -> inAnalyticsRange(item.createdAt(), fromInclusive, toExclusive))
+                .sorted(Comparator.comparing(TripPlanResponse::createdAt))
+                .toList();
+            periodGuests = accountService.listGuests().stream()
+                .filter(item -> inAnalyticsRange(item.createdAt(), fromInclusive, toExclusive))
+                .map(profile -> new GuestUserRecord(
+                    profile.id(), profile.name(), profile.email(), profile.phone(),
+                    "", "", profile.emailVerified(), profile.createdAt()
+                ))
+                .toList();
+            guestsTotal = accountService.listGuests().size();
+        }
+
+        int statusNew = 0;
+        int statusReplied = 0;
+        int statusConfirmed = 0;
+        int statusClosed = 0;
+        int reachedReplied = 0;
+        int reachedConfirmed = 0;
+        double nightSum = 0;
+        int depositsPaidCount = 0;
+        int depositsPaidUsd = 0;
+        int interestTour = 0;
+        int interestHomestay = 0;
+        int interestBoth = 0;
+        int interestPackage = 0;
+        Map<String, Integer> selectionCounts = new HashMap<>();
+        Map<LocalDate, int[]> daily = new TreeMap<>();
+
+        for (BookingInquiry item : periodBookings) {
+            String status = item.statusOrNew();
+            switch (status) {
+                case "replied" -> statusReplied++;
+                case "confirmed" -> statusConfirmed++;
+                case "closed" -> statusClosed++;
+                default -> statusNew++;
+            }
+            if ("replied".equals(status) || "confirmed".equals(status) || "closed".equals(status)) {
+                reachedReplied++;
+            }
+            if ("confirmed".equals(status) || "closed".equals(status)) {
+                reachedConfirmed++;
+            }
+            nightSum += nightsBetweenSafe(item.checkIn(), item.checkOut());
+            if ("paid".equals(item.depositStatusOrNone())) {
+                depositsPaidCount++;
+                if (item.depositAmountUsd() != null) {
+                    depositsPaidUsd += item.depositAmountUsd();
+                }
+            }
+            String interest = item.interest() == null ? "" : item.interest().toLowerCase(Locale.ROOT);
+            switch (interest) {
+                case "tour" -> interestTour++;
+                case "homestay" -> interestHomestay++;
+                case "both" -> interestBoth++;
+                case "package" -> interestPackage++;
+                default -> { }
+            }
+            String selectionKey = item.selection() != null && !item.selection().isBlank()
+                ? item.selection()
+                : (item.interest() == null ? "unknown" : item.interest());
+            selectionCounts.merge(selectionKey, 1, Integer::sum);
+
+            LocalDate day = analyticsDay(item.createdAt());
+            if (day != null) {
+                daily.computeIfAbsent(day, ignored -> new int[2])[0]++;
+            }
+        }
+
+        int tripPlansAi = 0;
+        int tripPlansSample = 0;
+        for (TripPlanResponse plan : periodPlans) {
+            String source = plan.source() == null ? "" : plan.source().toLowerCase(Locale.ROOT);
+            if (source.contains("gemini") || source.contains("ai")) {
+                tripPlansAi++;
+            } else {
+                tripPlansSample++;
+            }
+            LocalDate day = analyticsDay(plan.createdAt());
+            if (day != null) {
+                daily.computeIfAbsent(day, ignored -> new int[2])[1]++;
+            }
+        }
+
+        int inquiries = periodBookings.size();
+        int repliedRate = inquiries > 0 ? (int) Math.round((reachedReplied * 100.0) / inquiries) : 0;
+        int confirmRate = inquiries > 0 ? (int) Math.round((reachedConfirmed * 100.0) / inquiries) : 0;
+        double avgNights = inquiries > 0
+            ? Math.round((nightSum / inquiries) * 10.0) / 10.0
+            : 0;
+
+        List<AdminAnalyticsSelectionCount> topSelections = selectionCounts.entrySet().stream()
+            .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+            .limit(8)
+            .map(entry -> new AdminAnalyticsSelectionCount(entry.getKey(), entry.getValue()))
+            .toList();
+
+        // Fill every day in range so the chart has a continuous series.
+        LocalDate startDay = fromInclusive.atZone(ZoneOffset.UTC).toLocalDate();
+        LocalDate endDay = toExclusive.atZone(ZoneOffset.UTC).toLocalDate();
+        List<AdminAnalyticsDailyPoint> dailyVolume = new ArrayList<>();
+        for (LocalDate cursor = startDay; cursor.isBefore(endDay); cursor = cursor.plusDays(1)) {
+            int[] counts = daily.getOrDefault(cursor, new int[] {0, 0});
+            dailyVolume.add(new AdminAnalyticsDailyPoint(cursor.toString(), counts[0], counts[1]));
+        }
+
+        return new AdminAnalyticsResponse(
+            fromIso,
+            toIso,
+            inquiries,
+            statusNew,
+            statusReplied,
+            statusConfirmed,
+            statusClosed,
+            repliedRate,
+            confirmRate,
+            avgNights,
+            depositsPaidCount,
+            depositsPaidUsd,
+            periodPlans.size(),
+            tripPlansAi,
+            tripPlansSample,
+            guestsTotal,
+            periodGuests.size(),
+            new AdminAnalyticsInterestMix(interestTour, interestHomestay, interestBoth, interestPackage),
+            topSelections,
+            dailyVolume
+        );
+    }
+
+    private static Instant parseAnalyticsBound(@Nullable String raw, Instant fallback) {
+        if (raw == null || raw.isBlank()) return fallback;
+        String trimmed = raw.trim();
+        try {
+            if (trimmed.length() == 10) {
+                return LocalDate.parse(trimmed).atStartOfDay(ZoneOffset.UTC).toInstant();
+            }
+            return Instant.parse(trimmed);
+        } catch (DateTimeParseException exception) {
+            throw new ApiException(400, "Invalid date: " + trimmed);
+        }
+    }
+
+    private static boolean inAnalyticsRange(@Nullable String createdAt, Instant fromInclusive, Instant toExclusive) {
+        Instant instant = parseCreatedAt(createdAt);
+        return instant != null && !instant.isBefore(fromInclusive) && instant.isBefore(toExclusive);
+    }
+
+    private static Instant parseCreatedAt(@Nullable String createdAt) {
+        if (createdAt == null || createdAt.isBlank()) return null;
+        try {
+            if (createdAt.length() == 10) {
+                return LocalDate.parse(createdAt).atStartOfDay(ZoneOffset.UTC).toInstant();
+            }
+            return Instant.parse(createdAt);
+        } catch (DateTimeParseException exception) {
+            return null;
+        }
+    }
+
+    private static LocalDate analyticsDay(@Nullable String createdAt) {
+        Instant instant = parseCreatedAt(createdAt);
+        return instant == null ? null : instant.atZone(ZoneOffset.UTC).toLocalDate();
+    }
+
+    private static int nightsBetweenSafe(@Nullable String checkIn, @Nullable String checkOut) {
+        if (checkIn == null || checkOut == null || checkIn.isBlank() || checkOut.isBlank()) return 0;
+        try {
+            long nights = ChronoUnit.DAYS.between(LocalDate.parse(checkIn), LocalDate.parse(checkOut));
+            return nights > 0 ? (int) nights : 0;
+        } catch (DateTimeParseException exception) {
+            return 0;
+        }
     }
 
 

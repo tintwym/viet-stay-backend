@@ -356,6 +356,16 @@ public class ApiController {
         return appService.bookings();
     }
 
+    @GetMapping("/admin/analytics")
+    public AdminAnalyticsResponse adminAnalytics(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @RequestParam(value = "from", required = false) String from,
+        @RequestParam(value = "to", required = false) String to
+    ) {
+        appService.requireAdmin(authorization);
+        return appService.adminAnalytics(from, to);
+    }
+
     @PatchMapping("/admin/bookings/{id}")
     public BookingInquiry updateBookingStatus(
         @RequestHeader(value = "Authorization", required = false) String authorization,
