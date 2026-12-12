@@ -419,7 +419,7 @@ public class AppService {
             return new BookingInquiry(
                 id, "", "", null, request.interest(), null, request.checkIn(), request.checkOut(), request.guests(),
                 null, now, "new", now, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null
+                null, null, null, null, null, null, null, null, null
             );
         }
 
@@ -462,6 +462,8 @@ public class AppService {
             null,
             redemption == null ? null : redemption.id(),
             discountUsd,
+            null,
+            null,
             null,
             null,
             null,
@@ -1185,12 +1187,49 @@ public class AppService {
             throw new ApiException(403, "Not your inquiry");
         }
         String status = booking.statusOrNew();
-        if (!"new".equals(status) && !"replied".equals(status)) {
-            throw new ApiException(400, "Only new or replied inquiries can be canceled");
+        boolean depositPaid = "paid".equals(booking.depositStatusOrNone());
+        boolean cancelable = "new".equals(status)
+            || "replied".equals(status)
+            || ("confirmed".equals(status) && !depositPaid);
+        if (!cancelable) {
+            throw new ApiException(400, "confirmed".equals(status)
+                ? "Confirmed bookings with a paid deposit are canceled by our team — please message us"
+                : "Only new, replied, or unpaid confirmed inquiries can be canceled");
         }
         BookingInquiry canceled = booking.withStatus("canceled", Instant.now().toString());
+        // Paid deposits are never auto-refunded; ops issues the refund or credit from admin.
+        if (depositPaid && "none".equals(booking.refundStatusOrNone())) {
+            canceled = canceled.withRefund("pending", booking.refundAmountUsd());
+        }
         replaceBooking(canceled);
+        if ("confirmed".equals(status)) {
+            accountService.reversePointsForCanceledBooking(booking);
+        }
         return toGuestBookingView(canceled);
+    }
+
+    public BookingInquiry bookingById(String id) {
+        return requireBooking(id);
+    }
+
+    public void saveBookingUpdate(BookingInquiry updated) {
+        replaceBooking(updated);
+    }
+
+    public String bookingSelectionLabel(@Nullable String selection) {
+        return selectionLabel(selection);
+    }
+
+    /** Marks an admin thread reply as reply activity; a "new" inquiry becomes "replied". */
+    public synchronized BookingInquiry markAdminMessageReply(String bookingId) {
+        BookingInquiry booking = requireBooking(bookingId);
+        String now = Instant.now().toString();
+        BookingInquiry updated = booking.withReplyActivity(now, "message");
+        if ("new".equals(booking.statusOrNew())) {
+            updated = updated.withStatus("replied", now);
+        }
+        replaceBooking(updated);
+        return updated;
     }
 
     private ShareLinkResponse ensureBookingGuestShareInternal(String bookingId, boolean requireConfirmed) {

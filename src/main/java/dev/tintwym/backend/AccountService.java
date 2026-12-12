@@ -38,8 +38,14 @@ public class AccountService {
     private final List<GuestPromoClaim> promoClaims = new CopyOnWriteArrayList<>();
     private final Map<String, SavedShareRecord> savedShares = new ConcurrentHashMap<>();
     private final List<PriceAlert> priceAlerts = new CopyOnWriteArrayList<>();
+    private final Map<String, GuestPreferences> preferencesByUser = new ConcurrentHashMap<>();
+    private final List<BrowseEvent> browseEvents = new CopyOnWriteArrayList<>();
     private final SecureRandom secureRandom = new SecureRandom();
 
+    private static final int MAX_PREFERENCE_ITEMS = 20;
+    private static final int MAX_PREFERENCE_ITEM_LENGTH = 40;
+    static final int MAX_BROWSE_EVENTS_PER_USER = 500;
+    private static final java.time.Duration BROWSE_DEDUPE_WINDOW = java.time.Duration.ofHours(1);
     private static final int MAX_TRAVELERS_PER_USER = 20;
     private static final int MAX_PRICE_ALERTS_PER_USER = 100;
     private static final int ADMIN_PRICE_ALERT_LIMIT = 200;
@@ -886,15 +892,187 @@ public class AccountService {
     }
 
     private GuestProfile toProfile(GuestUserRecord user) {
+        int balance = balance(user.id());
+        LoyaltyStatus loyalty = loyaltyFor(user.id(), balance);
         return new GuestProfile(
             user.id(),
             user.name(),
             user.email(),
             user.phone(),
             user.emailVerified(),
-            balance(user.id()),
-            user.createdAt()
+            balance,
+            user.createdAt(),
+            loyalty.tier(),
+            loyalty.pointsToNextTier(),
+            loyalty.lifetimePoints()
         );
+    }
+
+    public LoyaltyStatus loyalty(String userId) {
+        return loyaltyFor(userId, balance(userId));
+    }
+
+    private LoyaltyStatus loyaltyFor(String userId, int balance) {
+        int lifetime = Math.max(lifetimePoints(userId), Math.max(0, balance));
+        int silverAt = loyaltyThreshold("LOYALTY_SILVER_POINTS", 200);
+        int goldAt = Math.max(silverAt, loyaltyThreshold("LOYALTY_GOLD_POINTS", 500));
+        String tier;
+        String nextTier;
+        Integer nextTierAt;
+        if (lifetime >= goldAt) {
+            tier = "gold";
+            nextTier = null;
+            nextTierAt = null;
+        } else if (lifetime >= silverAt) {
+            tier = "silver";
+            nextTier = "gold";
+            nextTierAt = goldAt;
+        } else {
+            tier = "bronze";
+            nextTier = "silver";
+            nextTierAt = silverAt;
+        }
+        int toNext = nextTierAt == null ? 0 : Math.max(0, nextTierAt - lifetime);
+        return new LoyaltyStatus(tier, lifetime, toNext, memberDiscountPercent(tier), nextTier, nextTierAt);
+    }
+
+    public int memberDiscountPercent(String tier) {
+        return switch (tier == null ? "" : tier) {
+            case "gold" -> loyaltyThreshold("LOYALTY_GOLD_DISCOUNT_PCT", 10);
+            case "silver" -> loyaltyThreshold("LOYALTY_SILVER_DISCOUNT_PCT", 5);
+            default -> 0;
+        };
+    }
+
+    /** Positive earnings only; redemption hold rollbacks and rejected-redeem refunds are not earnings. */
+    private int lifetimePoints(String userId) {
+        int memory = ledger.stream()
+            .filter(item -> item.userId().equals(userId) && item.delta() > 0)
+            .filter(item -> item.reason() == null || !item.reason().startsWith("Redeem "))
+            .mapToInt(PointLedgerEntry::delta)
+            .sum();
+        if (databaseStore.isReady()) {
+            int stored = databaseStore.sumLifetimeLedger(userId);
+            return stored == 0 ? memory : stored;
+        }
+        return memory;
+    }
+
+    private static int loyaltyThreshold(String key, int fallback) {
+        try {
+            return Math.max(0, Integer.parseInt(Env.get(key, String.valueOf(fallback)).trim()));
+        } catch (Exception exception) {
+            return fallback;
+        }
+    }
+
+    /** Claws back points awarded for a booking the guest later canceled (never below a zero balance). */
+    public synchronized void reversePointsForCanceledBooking(BookingInquiry booking) {
+        if (booking.userId() == null || booking.pointsAwarded() == null || booking.pointsAwarded() <= 0) return;
+        int deduct = Math.min(booking.pointsAwarded(), Math.max(0, balance(booking.userId())));
+        if (deduct <= 0) return;
+        addLedger(booking.userId(), -deduct, "Canceled booking " + booking.id(), null);
+    }
+
+    public GuestPreferences preferences(String userId) {
+        GuestPreferences stored = databaseStore.isReady() ? databaseStore.findGuestPreferences(userId) : null;
+        if (stored == null) stored = preferencesByUser.get(userId);
+        if (stored != null) return stored;
+        return new GuestPreferences(userId, List.of(), List.of(), null, null, null, "USD", null, null);
+    }
+
+    public synchronized GuestPreferences savePreferences(String userId, GuestPreferencesRequest request) {
+        String currency = trimToNull(request.currency());
+        currency = currency == null ? "USD" : currency.toUpperCase(Locale.ROOT);
+        if (!GuestPreferences.CURRENCIES.contains(currency)) {
+            throw new ApiException(400, "currency must be one of " + String.join(", ", GuestPreferences.CURRENCIES));
+        }
+        String stayType = trimToNull(request.preferredStayType());
+        GuestPreferences preferences = new GuestPreferences(
+            userId,
+            cleanPreferenceList(request.dietary(), "dietary"),
+            cleanPreferenceList(request.accessibility(), "accessibility"),
+            request.defaultGuests(),
+            stayType == null ? null : stayType.toLowerCase(Locale.ROOT),
+            trimToNull(request.preferredNeighborhood()),
+            currency,
+            trimToNull(request.notes()),
+            Instant.now().toString()
+        );
+        if (databaseStore.isReady() && !databaseStore.saveGuestPreferences(preferences)) {
+            throw new ApiException(503, "Could not save preferences");
+        }
+        preferencesByUser.put(userId, preferences);
+        return preferences;
+    }
+
+    private static List<String> cleanPreferenceList(List<String> raw, String field) {
+        if (raw == null) return List.of();
+        List<String> clean = raw.stream()
+            .filter(java.util.Objects::nonNull)
+            .map(String::trim)
+            .filter(value -> !value.isEmpty())
+            .distinct()
+            .toList();
+        if (clean.size() > MAX_PREFERENCE_ITEMS) {
+            throw new ApiException(400, field + " can have at most " + MAX_PREFERENCE_ITEMS + " items");
+        }
+        if (clean.stream().anyMatch(value -> value.length() > MAX_PREFERENCE_ITEM_LENGTH)) {
+            throw new ApiException(400, field + " items must be at most " + MAX_PREFERENCE_ITEM_LENGTH + " characters");
+        }
+        return clean;
+    }
+
+    public List<BrowseEvent> browseEvents(String userId, int limit) {
+        int cap = Math.min(Math.max(limit, 1), MAX_BROWSE_EVENTS_PER_USER);
+        if (databaseStore.isReady()) return databaseStore.listBrowseEvents(userId, cap);
+        return browseEvents.stream()
+            .filter(item -> item.userId().equals(userId))
+            .sorted(Comparator.comparing(BrowseEvent::createdAt).reversed())
+            .limit(cap)
+            .toList();
+    }
+
+    /** Same kind+slug within the dedupe window refreshes the existing event instead of appending. */
+    public synchronized BrowseEvent recordBrowse(String userId, String kind, String slug) {
+        String now = Instant.now().toString();
+        Instant cutoff = Instant.now().minus(BROWSE_DEDUPE_WINDOW);
+        BrowseEvent recent = browseEvents(userId, 50).stream()
+            .filter(item -> kind.equals(item.kind()) && slug.equals(item.slug()))
+            .filter(item -> parseInstant(item.createdAt()).isAfter(cutoff))
+            .findFirst()
+            .orElse(null);
+        BrowseEvent event = new BrowseEvent(
+            recent != null ? recent.id() : "brw_" + Instant.now().toEpochMilli() + "_" + randomHex(3),
+            userId,
+            kind,
+            slug,
+            now
+        );
+        if (databaseStore.isReady()) {
+            if (!databaseStore.saveBrowseEvent(event)) throw new ApiException(503, "Could not record browse event");
+            if (recent == null) databaseStore.pruneBrowseEvents(userId, MAX_BROWSE_EVENTS_PER_USER);
+        }
+        browseEvents.removeIf(item -> item.id().equals(event.id()));
+        browseEvents.add(0, event);
+        List<BrowseEvent> mine = browseEvents.stream().filter(item -> item.userId().equals(userId)).toList();
+        if (mine.size() > MAX_BROWSE_EVENTS_PER_USER) {
+            java.util.Set<String> drop = mine.stream()
+                .sorted(Comparator.comparing(BrowseEvent::createdAt).reversed())
+                .skip(MAX_BROWSE_EVENTS_PER_USER)
+                .map(BrowseEvent::id)
+                .collect(java.util.stream.Collectors.toSet());
+            browseEvents.removeIf(item -> drop.contains(item.id()));
+        }
+        return event;
+    }
+
+    private static Instant parseInstant(String raw) {
+        try {
+            return Instant.parse(raw);
+        } catch (Exception exception) {
+            return Instant.EPOCH;
+        }
     }
 
     private String createGuestSession(String userId) {

@@ -186,6 +186,121 @@ public class StripeDepositService {
         }
     }
 
+    public record PaymentMethodInfo(
+        String id,
+        String type,
+        @Nullable String customerId,
+        @Nullable String brand,
+        @Nullable String last4,
+        @Nullable Integer expMonth,
+        @Nullable Integer expYear
+    ) {}
+
+    public record RefundResult(String id, String status) {}
+
+    public String createCustomer(String userId, String email, @Nullable String name) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("email", email);
+        if (name != null && !name.isBlank()) fields.put("name", name);
+        fields.put("metadata[userId]", userId);
+        JsonNode json = stripeRequest("POST", "/v1/customers", fields, "cus-" + userId);
+        String id = json.path("id").asText("");
+        if (id.isBlank()) throw new ApiException(502, "Stripe customer incomplete");
+        return id;
+    }
+
+    /** Off-session card SetupIntent; the client confirms it with Stripe.js so card data never touches this API. */
+    public String createSetupIntent(String customerId, String userId) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("customer", customerId);
+        fields.put("usage", "off_session");
+        fields.put("payment_method_types[0]", "card");
+        fields.put("metadata[userId]", userId);
+        JsonNode json = stripeRequest("POST", "/v1/setup_intents", fields, null);
+        String secret = json.path("client_secret").asText("");
+        if (secret.isBlank()) throw new ApiException(502, "Stripe setup intent incomplete");
+        return secret;
+    }
+
+    public PaymentMethodInfo retrievePaymentMethod(String paymentMethodId) {
+        JsonNode json = stripeRequest("GET", "/v1/payment_methods/" + encode(paymentMethodId), Map.of(), null);
+        return toPaymentMethodInfo(json);
+    }
+
+    public PaymentMethodInfo attachPaymentMethod(String paymentMethodId, String customerId) {
+        JsonNode json = stripeRequest(
+            "POST",
+            "/v1/payment_methods/" + encode(paymentMethodId) + "/attach",
+            Map.of("customer", customerId),
+            null
+        );
+        return toPaymentMethodInfo(json);
+    }
+
+    public void detachPaymentMethod(String paymentMethodId) {
+        stripeRequest("POST", "/v1/payment_methods/" + encode(paymentMethodId) + "/detach", Map.of(), null);
+    }
+
+    /** Partial or full refund of a deposit PaymentIntent. */
+    public RefundResult createRefund(String paymentIntentId, int amountUsd, String bookingId, String idempotencyKey) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("payment_intent", paymentIntentId);
+        fields.put("amount", String.valueOf(amountUsd * 100L));
+        fields.put("reason", "requested_by_customer");
+        fields.put("metadata[bookingId]", bookingId);
+        JsonNode json = stripeRequest("POST", "/v1/refunds", fields, idempotencyKey);
+        String id = json.path("id").asText("");
+        if (id.isBlank()) throw new ApiException(502, "Stripe refund incomplete");
+        return new RefundResult(id, json.path("status").asText("pending"));
+    }
+
+    private PaymentMethodInfo toPaymentMethodInfo(JsonNode json) {
+        JsonNode card = json.path("card");
+        JsonNode customer = json.path("customer");
+        return new PaymentMethodInfo(
+            json.path("id").asText(""),
+            json.path("type").asText(""),
+            customer.isTextual() ? customer.asText() : null,
+            card.hasNonNull("brand") ? card.path("brand").asText() : null,
+            card.hasNonNull("last4") ? card.path("last4").asText() : null,
+            card.hasNonNull("exp_month") ? card.path("exp_month").asInt() : null,
+            card.hasNonNull("exp_year") ? card.path("exp_year").asInt() : null
+        );
+    }
+
+    private JsonNode stripeRequest(String method, String path, Map<String, String> fields, @Nullable String idempotencyKey) {
+        if (!stripeEnabled()) {
+            throw new ApiException(503, "Card payments are not configured");
+        }
+        try {
+            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("https://api.stripe.com" + path))
+                .timeout(Duration.ofSeconds(20))
+                .header("Authorization", "Bearer " + secretKey());
+            if ("GET".equals(method)) {
+                request.GET();
+            } else {
+                request.header("Content-Type", "application/x-www-form-urlencoded")
+                    .POST(HttpRequest.BodyPublishers.ofString(formBody(fields)));
+            }
+            if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+                request.header("Idempotency-Key", idempotencyKey);
+            }
+            HttpResponse<String> response = httpClient.send(request.build(), HttpResponse.BodyHandlers.ofString());
+            JsonNode json = objectMapper.readTree(response.body());
+            if (response.statusCode() >= 300) {
+                String message = json.path("error").path("message").asText("");
+                int code = response.statusCode();
+                int status = code == 400 || code == 402 || code == 404 ? 400 : 502;
+                throw new ApiException(status, message.isBlank() ? "Stripe request failed" : "Stripe: " + message);
+            }
+            return json;
+        } catch (ApiException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ApiException(502, "Stripe unavailable");
+        }
+    }
+
     private static String formBody(Map<String, String> fields) {
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<String, String> entry : fields.entrySet()) {

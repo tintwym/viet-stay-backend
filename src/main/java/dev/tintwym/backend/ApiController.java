@@ -21,9 +21,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api")
 public class ApiController {
     private final AppService appService;
+    private final MemberService memberService;
 
-    public ApiController(AppService appService) {
+    public ApiController(AppService appService, MemberService memberService) {
         this.appService = appService;
+        this.memberService = memberService;
     }
 
     @GetMapping("/health")
@@ -469,6 +471,131 @@ public class ApiController {
         return Map.of("ok", true);
     }
 
+    @GetMapping("/me/loyalty")
+    public LoyaltyStatus myLoyalty(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return appService.accounts().loyalty(user.id());
+    }
+
+    @GetMapping("/me/credits")
+    public List<PaymentCredit> myCredits(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return memberService.creditsForUser(user.id());
+    }
+
+    @PostMapping("/me/billing/setup-intent")
+    public BillingSetupIntentResponse billingSetupIntent(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return memberService.createSetupIntent(user);
+    }
+
+    @GetMapping("/me/billing/methods")
+    public List<BillingMethod> billingMethods(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return memberService.billingMethods(user.id());
+    }
+
+    @PostMapping("/me/billing/methods/confirm")
+    public BillingMethod confirmBillingMethod(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
+        @Valid @RequestBody BillingConfirmRequest body
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return memberService.confirmBillingMethod(user, body.paymentMethodId());
+    }
+
+    @DeleteMapping("/me/billing/methods/{id}")
+    public Map<String, Boolean> deleteBillingMethod(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
+        @PathVariable String id
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        memberService.deleteBillingMethod(user.id(), id);
+        return Map.of("ok", true);
+    }
+
+    @GetMapping("/me/bookings/{id}/messages")
+    public List<InquiryMessage> myBookingMessages(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
+        @PathVariable String id
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return memberService.guestMessages(user, id);
+    }
+
+    @PostMapping("/me/bookings/{id}/messages")
+    public InquiryMessage postMyBookingMessage(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
+        @PathVariable String id,
+        @Valid @RequestBody InquiryMessageRequest body
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return memberService.postGuestMessage(user, id, body.body());
+    }
+
+    @GetMapping("/me/browse")
+    public List<BrowseEvent> myBrowse(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return memberService.recentBrowse(user.id());
+    }
+
+    @PostMapping("/me/browse")
+    public BrowseEvent recordBrowse(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
+        @Valid @RequestBody BrowseEventRequest body
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return memberService.recordBrowse(user, body);
+    }
+
+    @GetMapping("/me/recommendations")
+    public RecommendationsResponse myRecommendations(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return memberService.recommendations(user);
+    }
+
+    @GetMapping("/me/preferences")
+    public GuestPreferences myPreferences(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return appService.accounts().preferences(user.id());
+    }
+
+    @PutMapping("/me/preferences")
+    public GuestPreferences putPreferences(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
+        @Valid @RequestBody GuestPreferencesRequest body
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return appService.accounts().savePreferences(user.id(), body);
+    }
+
     @PostMapping("/admin/login")
     public AdminLoginResponse adminLogin(@Valid @RequestBody AdminLoginRequest request, HttpServletRequest http) {
         appService.checkAdminLoginRate(clientKey(http));
@@ -519,6 +646,51 @@ public class ApiController {
     ) {
         appService.requireAdminMutation(authorization);
         return appService.ensureBookingGuestShare(id);
+    }
+
+    @PostMapping("/admin/bookings/{id}/credit")
+    public PaymentCredit issueBookingCredit(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody AdminCreditRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return memberService.issueCredit(actor, id, request);
+    }
+
+    @GetMapping("/admin/credits")
+    public List<PaymentCredit> adminCredits(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        appService.requireAdmin(authorization);
+        return memberService.recentCredits();
+    }
+
+    @PatchMapping("/admin/credits/{id}")
+    public PaymentCredit updateCreditStatus(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody AdminCreditStatusRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return memberService.updateCreditStatus(actor, id, request.status());
+    }
+
+    @GetMapping("/admin/bookings/{id}/messages")
+    public List<InquiryMessage> adminBookingMessages(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id
+    ) {
+        appService.requireAdmin(authorization);
+        return memberService.adminMessages(id);
+    }
+
+    @PostMapping("/admin/bookings/{id}/messages")
+    public InquiryMessage postAdminBookingMessage(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody InquiryMessageRequest body
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return memberService.postAdminMessage(actor, id, body.body());
     }
 
     @DeleteMapping("/admin/bookings/{id}")

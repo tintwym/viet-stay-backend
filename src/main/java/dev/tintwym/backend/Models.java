@@ -352,10 +352,30 @@ record BookingInquiry(
     String confirmationNumber,
     String stripeCheckoutSessionId,
     String stripePaymentIntentId,
-    Integer depositAmountUsd
+    Integer depositAmountUsd,
+    /** none | pending | refunded | credited */
+    String refundStatus,
+    /** Cumulative USD refunded or credited against this inquiry. */
+    Integer refundAmountUsd
 ) {
     static final List<String> STATUSES = List.of("new", "replied", "confirmed", "closed", "canceled");
     static final List<String> DEPOSIT_STATUSES = List.of("none", "requested", "pending", "paid");
+    static final List<String> REFUND_STATUSES = List.of("none", "pending", "refunded", "credited");
+
+    String refundStatusOrNone() {
+        return refundStatus == null || refundStatus.isBlank() ? "none" : refundStatus;
+    }
+
+    BookingInquiry withRefund(String nextRefundStatus, Integer nextRefundAmountUsd) {
+        return new BookingInquiry(
+            id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
+            createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
+            hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
+            confirmable, depositRequested, depositStatus, confirmationNumber,
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
+            nextRefundStatus, nextRefundAmountUsd
+        );
+    }
 
     String statusOrNew() {
         return status == null || status.isBlank() ? "new" : status;
@@ -379,7 +399,8 @@ record BookingInquiry(
             createdAt, nextStatus, at, userId, pointsAwarded, redemptionId, discountUsd,
             hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
             confirmable, depositRequested, depositStatus, confirmationNumber,
-            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
+            refundStatus, refundAmountUsd
         );
     }
 
@@ -389,7 +410,8 @@ record BookingInquiry(
             createdAt, status, updatedAt, userId, points, redemptionId, discountUsd,
             hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
             confirmable, depositRequested, depositStatus, confirmationNumber,
-            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
+            refundStatus, refundAmountUsd
         );
     }
 
@@ -399,7 +421,8 @@ record BookingInquiry(
             createdAt, status, updatedAt, nextUserId, pointsAwarded, redemptionId, discountUsd,
             hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
             confirmable, depositRequested, depositStatus, confirmationNumber,
-            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
+            refundStatus, refundAmountUsd
         );
     }
 
@@ -409,7 +432,8 @@ record BookingInquiry(
             createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
             notes, guestShareToken, repliedAt, replyChannel,
             confirmable, depositRequested, depositStatus, confirmationNumber,
-            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
+            refundStatus, refundAmountUsd
         );
     }
 
@@ -419,7 +443,8 @@ record BookingInquiry(
             createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
             hostItineraryNotes, token, repliedAt, replyChannel,
             confirmable, depositRequested, depositStatus, confirmationNumber,
-            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
+            refundStatus, refundAmountUsd
         );
     }
 
@@ -429,7 +454,8 @@ record BookingInquiry(
             createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
             hostItineraryNotes, guestShareToken, at, channel,
             confirmable, depositRequested, depositStatus, confirmationNumber,
-            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
+            refundStatus, refundAmountUsd
         );
     }
 
@@ -439,7 +465,8 @@ record BookingInquiry(
             createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
             hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
             next, depositRequested, depositStatus, confirmationNumber,
-            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
+            refundStatus, refundAmountUsd
         );
     }
 
@@ -456,7 +483,8 @@ record BookingInquiry(
             createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
             hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
             confirmable, next, nextDepositStatus, confirmationNumber,
-            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
+            refundStatus, refundAmountUsd
         );
     }
 
@@ -466,7 +494,8 @@ record BookingInquiry(
             createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
             hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
             confirmable, depositRequested, next, confirmationNumber,
-            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
+            refundStatus, refundAmountUsd
         );
     }
 
@@ -476,7 +505,8 @@ record BookingInquiry(
             createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
             hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
             confirmable, depositRequested, depositStatus, number,
-            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
+            refundStatus, refundAmountUsd
         );
     }
 
@@ -491,7 +521,8 @@ record BookingInquiry(
             createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
             hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
             confirmable, depositRequested, nextDepositStatus, confirmationNumber,
-            checkoutSessionId, paymentIntentId, amountUsd != null ? amountUsd : depositAmountUsd
+            checkoutSessionId, paymentIntentId, amountUsd != null ? amountUsd : depositAmountUsd,
+            refundStatus, refundAmountUsd
         );
     }
 }
@@ -718,7 +749,24 @@ record GuestProfile(
     String phone,
     boolean emailVerified,
     int pointsBalance,
-    String createdAt
+    String createdAt,
+    /** bronze | silver | gold */
+    String loyaltyTier,
+    /** 0 when already gold. */
+    int pointsToNextTier,
+    int lifetimePoints
+) {}
+
+record LoyaltyStatus(
+    String tier,
+    int lifetimePoints,
+    int pointsToNextTier,
+    /** Clients derive member prices as round(price * (1 - pct / 100)). */
+    int memberDiscountPercent,
+    /** Null when already gold. */
+    String nextTier,
+    /** Lifetime points needed for nextTier; null when already gold. */
+    Integer nextTierAt
 ) {}
 
 /** Internal persisted guest user (password hash never returned to clients). */
@@ -955,4 +1003,140 @@ record PriceAlertRequest(
     @NotBlank String kind,
     @NotBlank @Size(max = 120) String slug,
     @Email @Size(max = 254) String email
+) {}
+
+/** Refund, travel credit, or manual adjustment issued against a booking. */
+@JsonIgnoreProperties(ignoreUnknown = true)
+record PaymentCredit(
+    String id,
+    String userId,
+    String bookingId,
+    int amountUsd,
+    /** refund | credit | adjustment */
+    String kind,
+    /** pending | issued | applied | void */
+    String status,
+    String note,
+    String stripeRefundId,
+    String createdAt,
+    String updatedAt,
+    /** Admin-only processing remarks (Stripe outcome); stripped from guest responses. */
+    String opsNote
+) {
+    static final List<String> KINDS = List.of("refund", "credit", "adjustment");
+    static final List<String> STATUSES = List.of("pending", "issued", "applied", "void");
+
+    boolean isActive() {
+        return !"void".equals(status);
+    }
+
+    boolean isSettled() {
+        return "issued".equals(status) || "applied".equals(status);
+    }
+
+    PaymentCredit withStatus(String nextStatus, String at) {
+        return new PaymentCredit(
+            id, userId, bookingId, amountUsd, kind, nextStatus, note, stripeRefundId, createdAt, at, opsNote
+        );
+    }
+
+    PaymentCredit forGuest() {
+        return new PaymentCredit(
+            id, userId, bookingId, amountUsd, kind, status, note, stripeRefundId, createdAt, updatedAt, null
+        );
+    }
+}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record AdminCreditRequest(
+    @NotNull @Min(1) @Max(100000) Integer amountUsd,
+    @NotBlank String kind,
+    @Size(max = 500) String note
+) {}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record AdminCreditStatusRequest(@NotBlank String status) {}
+
+/** Card metadata only — the PAN never reaches this service. */
+@JsonIgnoreProperties(ignoreUnknown = true)
+record BillingMethod(
+    String id,
+    String userId,
+    String stripePaymentMethodId,
+    String brand,
+    String last4,
+    Integer expMonth,
+    Integer expYear,
+    String createdAt
+) {}
+
+record BillingSetupIntentResponse(String clientSecret, String customerId) {}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record BillingConfirmRequest(@NotBlank @Size(max = 255) String paymentMethodId) {}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record InquiryMessage(
+    String id,
+    String bookingId,
+    /** guest | admin | system */
+    String sender,
+    String body,
+    String createdAt,
+    String adminEmail
+) {
+    static final List<String> SENDERS = List.of("guest", "admin", "system");
+}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record InquiryMessageRequest(@NotBlank @Size(max = 2000) String body) {}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record BrowseEvent(
+    String id,
+    String userId,
+    /** homestay | tour | package */
+    String kind,
+    String slug,
+    String createdAt
+) {
+    static final List<String> KINDS = List.of("homestay", "tour", "package");
+}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record BrowseEventRequest(
+    @NotBlank String kind,
+    @NotBlank @Size(max = 120) String slug
+) {}
+
+record Recommendation(String kind, String slug, String reason) {}
+
+record RecommendationsResponse(List<Recommendation> items) {}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record GuestPreferences(
+    String userId,
+    List<String> dietary,
+    List<String> accessibility,
+    Integer defaultGuests,
+    String preferredStayType,
+    String preferredNeighborhood,
+    /** USD | VND | MMK */
+    String currency,
+    String notes,
+    String updatedAt
+) {
+    static final List<String> CURRENCIES = List.of("USD", "VND", "MMK");
+}
+
+/** List items are capped at 20 entries of up to 40 characters each (checked in AccountService). */
+@JsonIgnoreProperties(ignoreUnknown = true)
+record GuestPreferencesRequest(
+    List<String> dietary,
+    List<String> accessibility,
+    @Min(1) @Max(20) Integer defaultGuests,
+    @Size(max = 40) String preferredStayType,
+    @Size(max = 40) String preferredNeighborhood,
+    @Size(max = 3) String currency,
+    @Size(max = 1000) String notes
 ) {}

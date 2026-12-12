@@ -287,6 +287,70 @@ public class DatabaseStore {
                 statement.executeUpdate("""
                     CREATE INDEX IF NOT EXISTS idx_price_alerts_user ON price_alerts (user_id)
                     """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS payment_credits (
+                      id TEXT PRIMARY KEY,
+                      user_id TEXT NOT NULL,
+                      booking_id TEXT,
+                      payload JSONB NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE INDEX IF NOT EXISTS idx_payment_credits_user ON payment_credits (user_id)
+                    """);
+                statement.executeUpdate("""
+                    CREATE INDEX IF NOT EXISTS idx_payment_credits_booking ON payment_credits (booking_id)
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS guest_billing (
+                      user_id TEXT PRIMARY KEY,
+                      stripe_customer_id TEXT NOT NULL,
+                      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS guest_billing_methods (
+                      id TEXT PRIMARY KEY,
+                      user_id TEXT NOT NULL,
+                      payload JSONB NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_guest_billing_methods_user_pm
+                    ON guest_billing_methods (user_id, (payload->>'stripePaymentMethodId'))
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS inquiry_messages (
+                      id TEXT PRIMARY KEY,
+                      booking_id TEXT NOT NULL,
+                      payload JSONB NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE INDEX IF NOT EXISTS idx_inquiry_messages_booking
+                    ON inquiry_messages (booking_id, created_at)
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS browse_events (
+                      id TEXT PRIMARY KEY,
+                      user_id TEXT NOT NULL,
+                      payload JSONB NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE INDEX IF NOT EXISTS idx_browse_events_user ON browse_events (user_id, created_at)
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS guest_preferences (
+                      user_id TEXT PRIMARY KEY,
+                      payload JSONB NOT NULL,
+                      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
                 ready = true;
                 return;
             } catch (Exception exception) {
@@ -856,6 +920,23 @@ public class DatabaseStore {
         if (!ready) return 0;
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
             "SELECT COALESCE(SUM((payload->>'delta')::int), 0) FROM point_ledger WHERE user_id = ?"
+        )) {
+            statement.setString(1, userId);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next() ? resultSet.getInt(1) : 0;
+            }
+        } catch (Exception exception) {
+            return 0;
+        }
+    }
+
+    /** Sum of positive ledger entries, excluding redemption hold rollbacks/refunds (reason prefix "Redeem "). */
+    public int sumLifetimeLedger(String userId) {
+        if (!ready) return 0;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT COALESCE(SUM((payload->>'delta')::int), 0) FROM point_ledger "
+                + "WHERE user_id = ? AND (payload->>'delta')::int > 0 "
+                + "AND COALESCE(payload->>'reason', '') NOT LIKE 'Redeem %'"
         )) {
             statement.setString(1, userId);
             try (ResultSet resultSet = statement.executeQuery()) {
@@ -1720,6 +1801,257 @@ public class DatabaseStore {
         } catch (Exception exception) {
             System.err.println("[db] list all price alerts failed: " + exception.getMessage());
             return List.of();
+        }
+    }
+
+    public boolean savePaymentCredit(PaymentCredit credit) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO payment_credits (id, user_id, booking_id, payload, created_at) VALUES (?, ?, ?, CAST(? AS jsonb), ?::timestamptz) "
+                + "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload"
+        )) {
+            statement.setString(1, credit.id());
+            statement.setString(2, credit.userId());
+            statement.setString(3, credit.bookingId());
+            statement.setString(4, objectMapper.writeValueAsString(credit));
+            statement.setString(5, credit.createdAt());
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            System.err.println("[db] payment credit save failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public List<PaymentCredit> listPaymentCreditsForUser(String userId) {
+        return listPayloads(
+            "SELECT payload::text FROM payment_credits WHERE user_id = ? ORDER BY created_at DESC LIMIT 200",
+            PaymentCredit.class,
+            "payment credits",
+            userId
+        );
+    }
+
+    public List<PaymentCredit> listPaymentCreditsForBooking(String bookingId) {
+        return listPayloads(
+            "SELECT payload::text FROM payment_credits WHERE booking_id = ? ORDER BY created_at DESC LIMIT 200",
+            PaymentCredit.class,
+            "booking payment credits",
+            bookingId
+        );
+    }
+
+    public @Nullable PaymentCredit findPaymentCredit(String id) {
+        List<PaymentCredit> items = listPayloads(
+            "SELECT payload::text FROM payment_credits WHERE id = ?",
+            PaymentCredit.class,
+            "payment credit",
+            id
+        );
+        return items.isEmpty() ? null : items.getFirst();
+    }
+
+    public List<PaymentCredit> listPaymentCredits(int limit) {
+        return listPayloads(
+            "SELECT payload::text FROM payment_credits ORDER BY created_at DESC LIMIT ?",
+            PaymentCredit.class,
+            "all payment credits",
+            limit
+        );
+    }
+
+    public @Nullable String findStripeCustomerId(String userId) {
+        if (!ready) return null;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT stripe_customer_id FROM guest_billing WHERE user_id = ?"
+        )) {
+            statement.setString(1, userId);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next() ? resultSet.getString(1) : null;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] find stripe customer failed: " + exception.getMessage());
+            return null;
+        }
+    }
+
+    public boolean saveStripeCustomerId(String userId, String customerId) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO guest_billing (user_id, stripe_customer_id, updated_at) VALUES (?, ?, NOW()) "
+                + "ON CONFLICT (user_id) DO UPDATE SET stripe_customer_id = EXCLUDED.stripe_customer_id, updated_at = NOW()"
+        )) {
+            statement.setString(1, userId);
+            statement.setString(2, customerId);
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            System.err.println("[db] save stripe customer failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public boolean saveBillingMethod(BillingMethod method) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO guest_billing_methods (id, user_id, payload, created_at) VALUES (?, ?, CAST(? AS jsonb), ?::timestamptz) "
+                + "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload"
+        )) {
+            statement.setString(1, method.id());
+            statement.setString(2, method.userId());
+            statement.setString(3, objectMapper.writeValueAsString(method));
+            statement.setString(4, method.createdAt());
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            System.err.println("[db] billing method save failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public List<BillingMethod> listBillingMethods(String userId) {
+        return listPayloads(
+            "SELECT payload::text FROM guest_billing_methods WHERE user_id = ? ORDER BY created_at ASC LIMIT 50",
+            BillingMethod.class,
+            "billing methods",
+            userId
+        );
+    }
+
+    public boolean deleteBillingMethod(String id, String userId) {
+        return deleteOwned("DELETE FROM guest_billing_methods WHERE id = ? AND user_id = ?", id, userId, "billing method");
+    }
+
+    public boolean saveInquiryMessage(InquiryMessage message) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO inquiry_messages (id, booking_id, payload, created_at) VALUES (?, ?, CAST(? AS jsonb), ?::timestamptz) "
+                + "ON CONFLICT (id) DO NOTHING"
+        )) {
+            statement.setString(1, message.id());
+            statement.setString(2, message.bookingId());
+            statement.setString(3, objectMapper.writeValueAsString(message));
+            statement.setString(4, message.createdAt());
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            System.err.println("[db] inquiry message save failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    /** Newest {@code limit} messages, returned oldest-first for thread display. */
+    public List<InquiryMessage> listInquiryMessages(String bookingId, int limit) {
+        List<InquiryMessage> newest = listPayloads(
+            "SELECT payload::text FROM inquiry_messages WHERE booking_id = ? ORDER BY created_at DESC LIMIT ?",
+            InquiryMessage.class,
+            "inquiry messages",
+            bookingId,
+            limit
+        );
+        List<InquiryMessage> ordered = new java.util.ArrayList<>(newest);
+        java.util.Collections.reverse(ordered);
+        return ordered;
+    }
+
+    public boolean saveBrowseEvent(BrowseEvent event) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO browse_events (id, user_id, payload, created_at) VALUES (?, ?, CAST(? AS jsonb), ?::timestamptz) "
+                + "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, created_at = EXCLUDED.created_at"
+        )) {
+            statement.setString(1, event.id());
+            statement.setString(2, event.userId());
+            statement.setString(3, objectMapper.writeValueAsString(event));
+            statement.setString(4, event.createdAt());
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            System.err.println("[db] browse event save failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public List<BrowseEvent> listBrowseEvents(String userId, int limit) {
+        return listPayloads(
+            "SELECT payload::text FROM browse_events WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
+            BrowseEvent.class,
+            "browse events",
+            userId,
+            limit
+        );
+    }
+
+    /** Keeps only the newest {@code keep} events for the user. */
+    public void pruneBrowseEvents(String userId, int keep) {
+        if (!ready) return;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "DELETE FROM browse_events WHERE user_id = ? AND id NOT IN ("
+                + "SELECT id FROM browse_events WHERE user_id = ? ORDER BY created_at DESC LIMIT ?)"
+        )) {
+            statement.setString(1, userId);
+            statement.setString(2, userId);
+            statement.setInt(3, keep);
+            statement.executeUpdate();
+        } catch (Exception exception) {
+            System.err.println("[db] browse prune failed: " + exception.getMessage());
+        }
+    }
+
+    public boolean saveGuestPreferences(GuestPreferences preferences) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO guest_preferences (user_id, payload, updated_at) VALUES (?, CAST(? AS jsonb), NOW()) "
+                + "ON CONFLICT (user_id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()"
+        )) {
+            statement.setString(1, preferences.userId());
+            statement.setString(2, objectMapper.writeValueAsString(preferences));
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            System.err.println("[db] guest preferences save failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public @Nullable GuestPreferences findGuestPreferences(String userId) {
+        List<GuestPreferences> items = listPayloads(
+            "SELECT payload::text FROM guest_preferences WHERE user_id = ?",
+            GuestPreferences.class,
+            "guest preferences",
+            userId
+        );
+        return items.isEmpty() ? null : items.getFirst();
+    }
+
+    private <T> List<T> listPayloads(String sql, Class<T> type, String label, Object... params) {
+        if (!ready) return List.of();
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+            for (int index = 0; index < params.length; index++) {
+                statement.setObject(index + 1, params[index]);
+            }
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<T> items = new java.util.ArrayList<>();
+                while (resultSet.next()) {
+                    items.add(objectMapper.readValue(resultSet.getString(1), type));
+                }
+                return items;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] list " + label + " failed: " + exception.getMessage());
+            return List.of();
+        }
+    }
+
+    private boolean deleteOwned(String sql, String id, String userId, String label) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, id);
+            statement.setString(2, userId);
+            return statement.executeUpdate() > 0;
+        } catch (Exception exception) {
+            System.err.println("[db] " + label + " delete failed: " + exception.getMessage());
+            return false;
         }
     }
 

@@ -66,6 +66,47 @@ public class InquiryNotifier {
         });
     }
 
+    /** Guest thread message → ops (Telegram / team inbox); admin message → guest email. Best-effort, async. */
+    public void notifyInquiryMessage(BookingInquiry inquiry, InquiryMessage message, String selectionLabel) {
+        if (!telegramReady() && !emailReady()) {
+            return;
+        }
+        Thread.ofVirtual().name("inquiry-message-" + message.id()).start(() -> {
+            if ("guest".equals(message.sender())) {
+                String summary = "Guest message on " + inquiry.id()
+                    + (selectionLabel == null ? "" : " (" + selectionLabel + ")") + "\n"
+                    + "From: " + inquiry.name() + " <" + inquiry.email() + ">\n\n"
+                    + message.body();
+                if (telegramReady()) {
+                    sendTelegram(summary);
+                }
+                String teamInbox = Env.get("NOTIFY_EMAIL_TO").trim();
+                if (emailReady() && !teamInbox.isBlank()) {
+                    sendEmail(teamInbox, "Guest message — " + inquiry.name(), summary, inquiry.email());
+                }
+            } else if ("admin".equals(message.sender()) && emailReady()
+                && inquiry.email() != null && !inquiry.email().isBlank()) {
+                String body = """
+                    Hi %s,
+
+                    You have a new message about your inquiry%s:
+
+                    %s
+
+                    Reply from your account: %s
+
+                    — An Việt team
+                    """.formatted(
+                    inquiry.name(),
+                    selectionLabel == null ? "" : " for " + selectionLabel,
+                    message.body(),
+                    guestSiteUrl() + "/account#trips"
+                );
+                sendEmail(inquiry.email().trim(), "New message about your trip — An Việt", body, null);
+            }
+        });
+    }
+
     private boolean telegramReady() {
         return !Env.get("TELEGRAM_BOT_TOKEN").isBlank() && !Env.get("TELEGRAM_CHAT_ID").isBlank();
     }
