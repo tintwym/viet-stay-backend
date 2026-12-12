@@ -145,7 +145,7 @@ final class CatalogData {
                 ),
                 1,
                 98,
-                "/images/stays/da-nang-hero.jpg",
+                "/images/stays/son-tra-2.jpg",
                 new LocalizedString("My Khe sunrise — Ba Na Hills day trips start from this Da Nang coast", "မီခေ နေထွက် — ဘာန်နာ တစ်နေ့ခရီးများ ဤဒါနန်းကမ်းမှ စသည်"),
                 List.of(
                     new LocalizedString("Hotel pickup in Da Nang", "ဒါနန်းမှ ဟိုတယ်ခေါ်ယူ"),
@@ -173,7 +173,7 @@ final class CatalogData {
                 ),
                 1,
                 55,
-                "/images/stays/da-nang-hero.jpg",
+                "/images/stays/non-nuoc-1.jpg",
                 new LocalizedString("Non Nuoc / My Khe coast — Marble Mountains day trips leave from nearby", "နွန်နွော့ / မီခေကမ်း — ကျောက်တောင် တစ်နေ့ခရီးများ အနီးမှ ထွက်သည်"),
                 List.of(
                     new LocalizedString("Da Nang hotel pickup", "ဒါနန်း ဟိုတယ်ခေါ်ယူ"),
@@ -201,7 +201,7 @@ final class CatalogData {
                 ),
                 1,
                 68,
-                "/images/stays/da-nang-hero.jpg",
+                "/images/stays/son-tra-1.jpg",
                 new LocalizedString("Da Nang bay coast toward the Son Tra peninsula", "ဆွန်ထရာကျွန်းဆွယ်ဘက် ဒါနန်းပင်လယ်ကွေ့ကမ်း"),
                 List.of(
                     new LocalizedString("Private car & driver", "ကိုယ်ပိုင်ကားနှင့် ယာဉ်မောင်း"),
@@ -229,7 +229,7 @@ final class CatalogData {
                 ),
                 1,
                 85,
-                "/images/stays/da-nang-hero.jpg",
+                "/images/stays/my-khe-1.jpg",
                 new LocalizedString("Central Vietnam coast on the Hai Van Pass & Lang Co day route", "ဟိုက်ဗန်နှင့် လန်းကို တစ်နေ့ခရီးမှ အလယ်ပိုင်းကမ်း"),
                 List.of(
                     new LocalizedString("Da Nang pickup & return", "ဒါနန်း ခေါ်ယူနှင့် ပြန်ပို့"),
@@ -285,7 +285,7 @@ final class CatalogData {
                 ),
                 1,
                 112,
-                "/images/stays/da-nang-hero.jpg",
+                "/images/mekong-boat.jpg",
                 new LocalizedString("Clear Da Nang coast water — Cham Islands boats leave from nearby piers", "ဒါနန်းကမ်းရေကြည် — ချမ်းကျွန်းလှေများ အနီးဆိပ်ကမ်းမှ ထွက်သည်"),
                 List.of(
                     new LocalizedString("Hotel transfer to pier", "ဆိပ်ကမ်းသို့ ဟိုတယ်ပို့"),
@@ -313,7 +313,7 @@ final class CatalogData {
                 ),
                 1,
                 48,
-                "/images/hoi-an.jpg",
+                "/images/stays/han-river-1.jpg",
                 new LocalizedString("Warm lantern light — Da Nang food walks glow like this after dark", "နွေးထွေးသော မီးပုံးအလင်း — ဒါနန်းညစာလမ်းလျှောက်များလည်း ဤသို့ တောက်ပသည်"),
                 List.of(
                     new LocalizedString("Guided tasting portions (5–7 stops)", "လမ်းညွှန်ပါ စမ်းစားချက် (၅–၇ နေရာ)"),
@@ -501,7 +501,7 @@ final class CatalogData {
         return CatalogVi.applyPackages(List.of(
             new TravelPackage(
                 "halong-lagoon-escape",
-                new LocalizedString("Ha Long lagoon escape", "ဟာလောင် ရေအိုင်နဲ့ အနားယူခရီး"),
+                new LocalizedString("Ha Long Lagoon Escape", "ဟာလောင် ရေအိုင်နဲ့ အနားယူခရီး"),
                 new LocalizedString("North coast & Da Nang base", "မြောက်ကမ်းနဲ့ ဒါနန်းနေအိမ်"),
                 new LocalizedString(
                     "Five days between limestone mist and a Da Nang beach loft — bay kayaking, one night on the water, then slow evenings by My Khe.",
@@ -530,7 +530,7 @@ final class CatalogData {
             ),
             new TravelPackage(
                 "central-heritage-lanterns",
-                new LocalizedString("Central heritage & lanterns", "အလယ်ပိုင်း အမွေအနှစ်နဲ့ မီးပုံး"),
+                new LocalizedString("Central Heritage & Lanterns", "အလယ်ပိုင်း အမွေအနှစ်နဲ့ မီးပုံး"),
                 new LocalizedString("Hoi An · Hue · Da Nang", "ဟွိုင်အန် · ဟွေ · ဒါနန်း"),
                 new LocalizedString(
                     "Four days of old-town lanterns and imperial citadels, with a Hai Chau city flat as your Da Nang home base.",
@@ -559,7 +559,7 @@ final class CatalogData {
             ),
             new TravelPackage(
                 "son-tra-slow-ridge",
-                new LocalizedString("Son Tra slow days", "ဆွန်ထရာ ဖြည်းဖြည်းရက်"),
+                new LocalizedString("Son Tra Slow Days", "ဆွန်ထရာ ဖြည်းဖြည်းရက်"),
                 new LocalizedString("Da Nang peninsula", "ဒါနန်းကျွန်းဆွယ်"),
                 new LocalizedString(
                     "Four slow days near Son Tra — beach sunsets, peninsula viewpoints, and a modern pool villa with family evenings.",
