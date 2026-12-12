@@ -41,6 +41,7 @@ public class AppService {
     private final Map<String, TravelPackage> catalogPackageOverrides = new java.util.concurrent.ConcurrentHashMap<>();
     private final DatabaseStore databaseStore;
     private final GeminiTripPlanner geminiTripPlanner;
+    private final GeminiCatalogSearch geminiCatalogSearch;
     private final RateLimiter rateLimiter;
     private final InquiryNotifier inquiryNotifier;
     private final AccountService accountService;
@@ -50,6 +51,7 @@ public class AppService {
     public AppService(
         DatabaseStore databaseStore,
         GeminiTripPlanner geminiTripPlanner,
+        GeminiCatalogSearch geminiCatalogSearch,
         RateLimiter rateLimiter,
         InquiryNotifier inquiryNotifier,
         AccountService accountService,
@@ -57,6 +59,7 @@ public class AppService {
     ) {
         this.databaseStore = databaseStore;
         this.geminiTripPlanner = geminiTripPlanner;
+        this.geminiCatalogSearch = geminiCatalogSearch;
         this.rateLimiter = rateLimiter;
         this.inquiryNotifier = inquiryNotifier;
         this.accountService = accountService;
@@ -891,6 +894,31 @@ public class AppService {
 
     public void checkTripPlanRate(String clientKey) {
         rateLimiter.check("plan:" + clientKey, 8, 60 * 60_000L);
+    }
+
+    /** NL catalog search interpret — slightly higher budget than full trip plans. */
+    public void checkCatalogSearchRate(String clientKey) {
+        rateLimiter.check("catalog-search:" + clientKey, 30, 60 * 60_000L);
+    }
+
+    public CatalogSearchResponse interpretCatalogSearch(CatalogSearchRequest request) {
+        String kind = request.kind() == null ? "stays" : request.kind().trim().toLowerCase(Locale.ROOT);
+        if (!"stays".equals(kind) && !"tours".equals(kind)) {
+            throw new ApiException(400, "kind must be stays or tours");
+        }
+        List<String> neighborhoods = allHomestays().stream()
+            .map(stay -> stay.neighborhood().en())
+            .filter(value -> value != null && !value.isBlank())
+            .distinct()
+            .sorted()
+            .toList();
+        List<String> tourRegions = tours().stream()
+            .map(tour -> tour.region().en())
+            .filter(value -> value != null && !value.isBlank())
+            .distinct()
+            .sorted()
+            .toList();
+        return geminiCatalogSearch.interpret(request.query(), kind, neighborhoods, tourRegions);
     }
 
     public void checkLoginRate(String clientKey) {

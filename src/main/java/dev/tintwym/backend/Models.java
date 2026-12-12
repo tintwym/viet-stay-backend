@@ -820,3 +820,35 @@ record AdminAuditEntry(
     String detail,
     String createdAt
 ) {}
+
+record CatalogSearchRequest(
+    @NotBlank @Size(max = 400) String query,
+    @NotBlank String kind
+) {}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record CatalogSearchStayFilters(
+    Integer guests,
+    String neighborhood,
+    String tag,
+    String stayType,
+    String q,
+    String checkIn,
+    String checkOut
+) {}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record CatalogSearchTourFilters(
+    String baseHub,
+    String region,
+    String format,
+    String q
+) {}
+
+record CatalogSearchResponse(
+    String source,
+    String kind,
+    LocalizedString understood,
+    CatalogSearchStayFilters stays,
+    CatalogSearchTourFilters tours
+) {}

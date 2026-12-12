@@ -146,6 +146,16 @@ public class ApiController {
         return appService.createTripPlan(request, authorization, SessionCookies.readGuest(http));
     }
 
+    @PostMapping("/ai/catalog-search")
+    public CatalogSearchResponse catalogSearch(
+        @Valid @RequestBody CatalogSearchRequest request,
+        HttpServletRequest http,
+        @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        appService.checkCatalogSearchRate(tripPlanRateKey(http, authorization));
+        return appService.interpretCatalogSearch(request);
+    }
+
     @GetMapping("/share/plan/{token}")
     public TripPlanResponse publicTripPlan(@PathVariable String token) {
         return appService.publicTripPlan(token);
