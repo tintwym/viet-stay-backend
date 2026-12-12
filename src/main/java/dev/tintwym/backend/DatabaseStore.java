@@ -234,6 +234,59 @@ public class DatabaseStore {
                 statement.executeUpdate("""
                     CREATE INDEX IF NOT EXISTS idx_trip_plans_share ON trip_plans ((plan->>'shareToken'))
                     """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS guest_travelers (
+                      id TEXT PRIMARY KEY,
+                      user_id TEXT NOT NULL,
+                      payload JSONB NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE INDEX IF NOT EXISTS idx_guest_travelers_user ON guest_travelers (user_id)
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS promo_codes (
+                      id TEXT PRIMARY KEY,
+                      code TEXT UNIQUE NOT NULL,
+                      payload JSONB NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS guest_promo_claims (
+                      id TEXT PRIMARY KEY,
+                      user_id TEXT NOT NULL,
+                      payload JSONB NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_guest_promo_claims_user_promo
+                    ON guest_promo_claims (user_id, (payload->>'promoId'))
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS saved_shares (
+                      token TEXT PRIMARY KEY,
+                      user_id TEXT NOT NULL,
+                      payload JSONB NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE INDEX IF NOT EXISTS idx_saved_shares_user ON saved_shares (user_id)
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS price_alerts (
+                      id TEXT PRIMARY KEY,
+                      user_id TEXT NOT NULL,
+                      payload JSONB NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE INDEX IF NOT EXISTS idx_price_alerts_user ON price_alerts (user_id)
+                    """);
                 ready = true;
                 return;
             } catch (Exception exception) {
@@ -1396,6 +1449,276 @@ public class DatabaseStore {
             }
         } catch (Exception exception) {
             System.err.println("[db] list audit failed: " + exception.getMessage());
+            return List.of();
+        }
+    }
+
+    public boolean saveGuestTraveler(GuestTraveler traveler) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO guest_travelers (id, user_id, payload, created_at) VALUES (?, ?, CAST(? AS jsonb), ?::timestamptz) "
+                + "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload"
+        )) {
+            statement.setString(1, traveler.id());
+            statement.setString(2, traveler.userId());
+            statement.setString(3, objectMapper.writeValueAsString(traveler));
+            statement.setString(4, traveler.createdAt());
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            System.err.println("[db] guest traveler save failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public boolean deleteGuestTraveler(String id, String userId) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "DELETE FROM guest_travelers WHERE id = ? AND user_id = ?"
+        )) {
+            statement.setString(1, id);
+            statement.setString(2, userId);
+            return statement.executeUpdate() > 0;
+        } catch (Exception exception) {
+            System.err.println("[db] guest traveler delete failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public List<GuestTraveler> listGuestTravelers(String userId) {
+        if (!ready) return List.of();
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT payload::text FROM guest_travelers WHERE user_id = ? ORDER BY created_at ASC LIMIT 100"
+        )) {
+            statement.setString(1, userId);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<GuestTraveler> items = new java.util.ArrayList<>();
+                while (resultSet.next()) {
+                    items.add(objectMapper.readValue(resultSet.getString(1), GuestTraveler.class));
+                }
+                return items;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] list guest travelers failed: " + exception.getMessage());
+            return List.of();
+        }
+    }
+
+    public boolean savePromoCode(PromoCode promo) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO promo_codes (id, code, payload, created_at) VALUES (?, ?, CAST(? AS jsonb), ?::timestamptz) "
+                + "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, code = EXCLUDED.code"
+        )) {
+            statement.setString(1, promo.id());
+            statement.setString(2, promo.code());
+            statement.setString(3, objectMapper.writeValueAsString(promo));
+            statement.setString(4, promo.createdAt());
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            System.err.println("[db] promo save failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public boolean deletePromoCode(String id) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "DELETE FROM promo_codes WHERE id = ?"
+        )) {
+            statement.setString(1, id);
+            return statement.executeUpdate() > 0;
+        } catch (Exception exception) {
+            System.err.println("[db] promo delete failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public PromoCode findPromoCode(String id) {
+        return findPromo("SELECT payload::text FROM promo_codes WHERE id = ?", id);
+    }
+
+    public PromoCode findPromoCodeByCode(String code) {
+        return findPromo("SELECT payload::text FROM promo_codes WHERE code = ?", code);
+    }
+
+    private PromoCode findPromo(String sql, String value) {
+        if (!ready) return null;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, value);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next() ? objectMapper.readValue(resultSet.getString(1), PromoCode.class) : null;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] find promo failed: " + exception.getMessage());
+            return null;
+        }
+    }
+
+    public List<PromoCode> listPromoCodes() {
+        if (!ready) return List.of();
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT payload::text FROM promo_codes ORDER BY created_at DESC LIMIT 500"
+        ); ResultSet resultSet = statement.executeQuery()) {
+            List<PromoCode> items = new java.util.ArrayList<>();
+            while (resultSet.next()) {
+                items.add(objectMapper.readValue(resultSet.getString(1), PromoCode.class));
+            }
+            return items;
+        } catch (Exception exception) {
+            System.err.println("[db] list promos failed: " + exception.getMessage());
+            return List.of();
+        }
+    }
+
+    public boolean savePromoClaim(GuestPromoClaim claim) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO guest_promo_claims (id, user_id, payload, created_at) VALUES (?, ?, CAST(? AS jsonb), ?::timestamptz) "
+                + "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload"
+        )) {
+            statement.setString(1, claim.id());
+            statement.setString(2, claim.userId());
+            statement.setString(3, objectMapper.writeValueAsString(claim));
+            statement.setString(4, claim.claimedAt());
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            System.err.println("[db] promo claim save failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public List<GuestPromoClaim> listPromoClaims(String userId) {
+        if (!ready) return List.of();
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT payload::text FROM guest_promo_claims WHERE user_id = ? ORDER BY created_at DESC LIMIT 200"
+        )) {
+            statement.setString(1, userId);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<GuestPromoClaim> items = new java.util.ArrayList<>();
+                while (resultSet.next()) {
+                    items.add(objectMapper.readValue(resultSet.getString(1), GuestPromoClaim.class));
+                }
+                return items;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] list promo claims failed: " + exception.getMessage());
+            return List.of();
+        }
+    }
+
+    /** Replaces any existing share for the owner so only the newest token resolves. */
+    public boolean replaceSavedShare(SavedShareRecord share) {
+        if (!ready) return false;
+        try (Connection connection = openConnection()) {
+            connection.setAutoCommit(false);
+            try (PreparedStatement delete = connection.prepareStatement(
+                "DELETE FROM saved_shares WHERE user_id = ?"
+            ); PreparedStatement insert = connection.prepareStatement(
+                "INSERT INTO saved_shares (token, user_id, payload, created_at) VALUES (?, ?, CAST(? AS jsonb), ?::timestamptz)"
+            )) {
+                delete.setString(1, share.userId());
+                delete.executeUpdate();
+                insert.setString(1, share.token());
+                insert.setString(2, share.userId());
+                insert.setString(3, objectMapper.writeValueAsString(share));
+                insert.setString(4, share.createdAt());
+                insert.executeUpdate();
+                connection.commit();
+                return true;
+            } catch (Exception exception) {
+                connection.rollback();
+                throw exception;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] saved share save failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public SavedShareRecord findSavedShare(String token) {
+        if (!ready) return null;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT payload::text FROM saved_shares WHERE token = ?"
+        )) {
+            statement.setString(1, token);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next() ? objectMapper.readValue(resultSet.getString(1), SavedShareRecord.class) : null;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] find saved share failed: " + exception.getMessage());
+            return null;
+        }
+    }
+
+    public boolean savePriceAlert(PriceAlert alert) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO price_alerts (id, user_id, payload, created_at) VALUES (?, ?, CAST(? AS jsonb), ?::timestamptz) "
+                + "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload"
+        )) {
+            statement.setString(1, alert.id());
+            statement.setString(2, alert.userId());
+            statement.setString(3, objectMapper.writeValueAsString(alert));
+            statement.setString(4, alert.createdAt());
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            System.err.println("[db] price alert save failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public boolean deletePriceAlert(String id, String userId) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "DELETE FROM price_alerts WHERE id = ? AND user_id = ?"
+        )) {
+            statement.setString(1, id);
+            statement.setString(2, userId);
+            return statement.executeUpdate() > 0;
+        } catch (Exception exception) {
+            System.err.println("[db] price alert delete failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public List<PriceAlert> listPriceAlerts(String userId) {
+        if (!ready) return List.of();
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT payload::text FROM price_alerts WHERE user_id = ? ORDER BY created_at DESC LIMIT 200"
+        )) {
+            statement.setString(1, userId);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<PriceAlert> items = new java.util.ArrayList<>();
+                while (resultSet.next()) {
+                    items.add(objectMapper.readValue(resultSet.getString(1), PriceAlert.class));
+                }
+                return items;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] list price alerts failed: " + exception.getMessage());
+            return List.of();
+        }
+    }
+
+    public List<PriceAlert> listAllPriceAlerts(int limit) {
+        if (!ready) return List.of();
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT payload::text FROM price_alerts ORDER BY created_at DESC LIMIT ?"
+        )) {
+            statement.setInt(1, limit);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<PriceAlert> items = new java.util.ArrayList<>();
+                while (resultSet.next()) {
+                    items.add(objectMapper.readValue(resultSet.getString(1), PriceAlert.class));
+                }
+                return items;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] list all price alerts failed: " + exception.getMessage());
             return List.of();
         }
     }

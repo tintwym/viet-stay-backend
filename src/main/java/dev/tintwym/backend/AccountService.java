@@ -33,7 +33,17 @@ public class AccountService {
     private final Map<String, List<SavedItem>> savedByUser = new ConcurrentHashMap<>();
     private final List<AdminUserRecord> adminUsers = new CopyOnWriteArrayList<>();
     private final Map<String, SessionEntry> adminSessions = new ConcurrentHashMap<>();
+    private final List<GuestTraveler> travelers = new CopyOnWriteArrayList<>();
+    private final List<PromoCode> promoCodes = new CopyOnWriteArrayList<>();
+    private final List<GuestPromoClaim> promoClaims = new CopyOnWriteArrayList<>();
+    private final Map<String, SavedShareRecord> savedShares = new ConcurrentHashMap<>();
+    private final List<PriceAlert> priceAlerts = new CopyOnWriteArrayList<>();
     private final SecureRandom secureRandom = new SecureRandom();
+
+    private static final int MAX_TRAVELERS_PER_USER = 20;
+    private static final int MAX_PRICE_ALERTS_PER_USER = 100;
+    private static final int ADMIN_PRICE_ALERT_LIMIT = 200;
+    private static final java.util.regex.Pattern PROMO_CODE_PATTERN = java.util.regex.Pattern.compile("^[A-Z0-9][A-Z0-9_-]{2,31}$");
 
     public AccountService(DatabaseStore databaseStore, InquiryNotifier inquiryNotifier) {
         this.databaseStore = databaseStore;
@@ -385,6 +395,345 @@ public class AccountService {
         savedByUser.put(userId, clean);
         if (databaseStore.isReady()) databaseStore.saveSavedItems(userId, clean);
         return clean;
+    }
+
+    /** Snapshots the wishlist behind a new token; any previous token for the user stops resolving. */
+    public synchronized ShareLinkResponse shareSaved(GuestUserRecord user) {
+        List<SavedItem> items = getSaved(user.id());
+        if (items.isEmpty()) throw new ApiException(400, "Nothing saved to share");
+        String token = "svs_" + randomHex(24);
+        SavedShareRecord share = new SavedShareRecord(
+            token,
+            user.id(),
+            List.copyOf(items),
+            firstName(user.name()),
+            Instant.now().toString()
+        );
+        List<String> previous = savedShares.values().stream()
+            .filter(item -> item.userId().equals(user.id()))
+            .map(SavedShareRecord::token)
+            .toList();
+        savedShares.put(token, share);
+        if (databaseStore.isReady() && !databaseStore.replaceSavedShare(share)) {
+            savedShares.remove(token);
+            throw new ApiException(503, "Could not create share link");
+        }
+        previous.forEach(savedShares::remove);
+        return new ShareLinkResponse(token, "/share/saved/" + token);
+    }
+
+    public PublicSavedShare publicSavedShare(String token) {
+        String key = token == null ? "" : token.trim();
+        if (key.isEmpty()) throw new ApiException(404, "Shared list not found");
+        SavedShareRecord share = databaseStore.isReady() ? databaseStore.findSavedShare(key) : savedShares.get(key);
+        if (share == null) throw new ApiException(404, "Shared list not found");
+        return new PublicSavedShare(
+            share.ownerFirstName(),
+            share.items() == null ? List.of() : share.items(),
+            share.createdAt()
+        );
+    }
+
+    public List<GuestTraveler> listTravelers(String userId) {
+        if (databaseStore.isReady()) return databaseStore.listGuestTravelers(userId);
+        return travelers.stream()
+            .filter(item -> item.userId().equals(userId))
+            .sorted(Comparator.comparing(GuestTraveler::createdAt))
+            .toList();
+    }
+
+    public synchronized GuestTraveler addTraveler(String userId, GuestTravelerRequest request) {
+        if (listTravelers(userId).size() >= MAX_TRAVELERS_PER_USER) {
+            throw new ApiException(400, "You can save up to " + MAX_TRAVELERS_PER_USER + " travelers");
+        }
+        GuestTraveler traveler = new GuestTraveler(
+            "trv_" + Instant.now().toEpochMilli() + "_" + randomHex(3),
+            userId,
+            request.name().trim(),
+            request.email().trim().toLowerCase(Locale.ROOT),
+            trimToNull(request.phone()),
+            Instant.now().toString()
+        );
+        travelers.add(traveler);
+        if (databaseStore.isReady() && !databaseStore.saveGuestTraveler(traveler)) {
+            travelers.removeIf(item -> item.id().equals(traveler.id()));
+            throw new ApiException(503, "Could not save traveler");
+        }
+        return traveler;
+    }
+
+    public synchronized GuestTraveler updateTraveler(String userId, String id, GuestTravelerRequest request) {
+        GuestTraveler current = requireTraveler(userId, id);
+        GuestTraveler updated = new GuestTraveler(
+            current.id(),
+            current.userId(),
+            request.name().trim(),
+            request.email().trim().toLowerCase(Locale.ROOT),
+            trimToNull(request.phone()),
+            current.createdAt()
+        );
+        if (databaseStore.isReady() && !databaseStore.saveGuestTraveler(updated)) {
+            throw new ApiException(503, "Could not update traveler");
+        }
+        travelers.removeIf(item -> item.id().equals(id));
+        travelers.add(updated);
+        return updated;
+    }
+
+    public synchronized void deleteTraveler(String userId, String id) {
+        requireTraveler(userId, id);
+        if (databaseStore.isReady() && !databaseStore.deleteGuestTraveler(id, userId)) {
+            throw new ApiException(503, "Could not delete traveler");
+        }
+        travelers.removeIf(item -> item.id().equals(id) && item.userId().equals(userId));
+    }
+
+    private GuestTraveler requireTraveler(String userId, String id) {
+        return listTravelers(userId).stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElseThrow(() -> new ApiException(404, "Traveler not found"));
+    }
+
+    public List<PromoCode> listPromoCodes() {
+        if (databaseStore.isReady()) return databaseStore.listPromoCodes();
+        return promoCodes.stream().sorted(Comparator.comparing(PromoCode::createdAt).reversed()).toList();
+    }
+
+    public synchronized PromoCode createPromoCode(PromoCodeCreateRequest request) {
+        String code = normalizePromoCode(request.code());
+        if (!PROMO_CODE_PATTERN.matcher(code).matches()) {
+            throw new ApiException(400, "Promo code must be 3-32 letters, digits, '-' or '_'");
+        }
+        if (findPromoByCode(code) != null) throw new ApiException(409, "Promo code already exists");
+        PromoCode promo = new PromoCode(
+            "prm_" + Instant.now().toEpochMilli() + "_" + randomHex(3),
+            code,
+            request.discountUsd(),
+            request.maxRedemptions(),
+            0,
+            request.active() == null || request.active(),
+            parseExpiresAt(request.expiresAt()),
+            trimToNull(request.note()),
+            Instant.now().toString()
+        );
+        promoCodes.add(0, promo);
+        if (databaseStore.isReady() && !databaseStore.savePromoCode(promo)) {
+            promoCodes.removeIf(item -> item.id().equals(promo.id()));
+            throw new ApiException(503, "Could not create promo code");
+        }
+        return promo;
+    }
+
+    public synchronized PromoCode updatePromoCode(String id, PromoCodeUpdateRequest request) {
+        PromoCode current = findPromoById(id);
+        if (current == null) throw new ApiException(404, "Promo code not found");
+        int maxRedemptions = request.maxRedemptions() != null ? request.maxRedemptions() : current.maxRedemptions();
+        if (maxRedemptions < current.usedCount()) {
+            throw new ApiException(400, "maxRedemptions cannot be below usedCount (" + current.usedCount() + ")");
+        }
+        String expiresAt = request.expiresAt() == null ? current.expiresAt() : parseExpiresAt(request.expiresAt());
+        String note = request.note() == null ? current.note() : trimToNull(request.note());
+        PromoCode updated = new PromoCode(
+            current.id(),
+            current.code(),
+            request.discountUsd() != null ? request.discountUsd() : current.discountUsd(),
+            maxRedemptions,
+            current.usedCount(),
+            request.active() != null ? request.active() : current.active(),
+            expiresAt,
+            note,
+            current.createdAt()
+        );
+        savePromo(updated, "Could not update promo code");
+        return updated;
+    }
+
+    public synchronized void deletePromoCode(String id) {
+        if (findPromoById(id) == null) throw new ApiException(404, "Promo code not found");
+        if (databaseStore.isReady() && !databaseStore.deletePromoCode(id)) {
+            throw new ApiException(503, "Could not delete promo code");
+        }
+        promoCodes.removeIf(item -> item.id().equals(id));
+    }
+
+    public List<GuestPromoClaim> listPromoClaims(String userId) {
+        if (databaseStore.isReady()) return databaseStore.listPromoClaims(userId);
+        return promoClaims.stream()
+            .filter(item -> item.userId().equals(userId))
+            .sorted(Comparator.comparing(GuestPromoClaim::claimedAt).reversed())
+            .toList();
+    }
+
+    public synchronized GuestPromoClaim claimPromo(String userId, String rawCode) {
+        PromoCode promo = requireUsablePromo(rawCode);
+        if (findClaim(userId, promo.id()) != null) throw new ApiException(409, "Promo code already claimed");
+        if (promo.usedCount() >= promo.maxRedemptions()) throw new ApiException(400, "Promo code is fully redeemed");
+        PromoCode incremented = new PromoCode(
+            promo.id(), promo.code(), promo.discountUsd(), promo.maxRedemptions(), promo.usedCount() + 1,
+            promo.active(), promo.expiresAt(), promo.note(), promo.createdAt()
+        );
+        GuestPromoClaim claim = new GuestPromoClaim(
+            "pcl_" + Instant.now().toEpochMilli() + "_" + randomHex(3),
+            userId,
+            promo.id(),
+            promo.code(),
+            promo.discountUsd(),
+            Instant.now().toString()
+        );
+        savePromo(incremented, "Could not claim promo code");
+        promoClaims.add(0, claim);
+        if (databaseStore.isReady() && !databaseStore.savePromoClaim(claim)) {
+            promoClaims.removeIf(item -> item.id().equals(claim.id()));
+            savePromo(promo, "Could not claim promo code");
+            throw new ApiException(503, "Could not claim promo code");
+        }
+        return claim;
+    }
+
+    /** Reuses the guest's existing claim for the code, or claims it now. The promo must still be active and unexpired. */
+    public synchronized GuestPromoClaim promoClaimForBooking(String userId, String rawCode) {
+        PromoCode promo = requireUsablePromo(rawCode);
+        GuestPromoClaim existing = findClaim(userId, promo.id());
+        return existing != null ? existing : claimPromo(userId, rawCode);
+    }
+
+    private PromoCode requireUsablePromo(String rawCode) {
+        String code = normalizePromoCode(rawCode);
+        PromoCode promo = code.isEmpty() ? null : findPromoByCode(code);
+        if (promo == null || !promo.active()) throw new ApiException(400, "Invalid promo code");
+        if (promo.expiresAt() != null && Instant.now().isAfter(Instant.parse(promo.expiresAt()))) {
+            throw new ApiException(400, "Promo code has expired");
+        }
+        return promo;
+    }
+
+    private GuestPromoClaim findClaim(String userId, String promoId) {
+        return listPromoClaims(userId).stream()
+            .filter(item -> promoId.equals(item.promoId()))
+            .findFirst()
+            .orElse(null);
+    }
+
+    private PromoCode findPromoById(String id) {
+        if (databaseStore.isReady()) return databaseStore.findPromoCode(id);
+        return promoCodes.stream().filter(item -> item.id().equals(id)).findFirst().orElse(null);
+    }
+
+    private PromoCode findPromoByCode(String code) {
+        if (databaseStore.isReady()) return databaseStore.findPromoCodeByCode(code);
+        return promoCodes.stream().filter(item -> item.code().equals(code)).findFirst().orElse(null);
+    }
+
+    private void savePromo(PromoCode promo, String failureMessage) {
+        if (databaseStore.isReady() && !databaseStore.savePromoCode(promo)) {
+            throw new ApiException(503, failureMessage);
+        }
+        promoCodes.removeIf(item -> item.id().equals(promo.id()));
+        promoCodes.add(0, promo);
+    }
+
+    private static String normalizePromoCode(String raw) {
+        return raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private static String parseExpiresAt(String raw) {
+        String value = trimToNull(raw);
+        if (value == null) return null;
+        try {
+            return Instant.parse(value).toString();
+        } catch (Exception ignored) {
+            // fall through to other ISO shapes
+        }
+        try {
+            return java.time.OffsetDateTime.parse(value).toInstant().toString();
+        } catch (Exception ignored) {
+            // fall through to date-only
+        }
+        try {
+            return java.time.LocalDate.parse(value)
+                .plusDays(1)
+                .atStartOfDay(java.time.ZoneOffset.UTC)
+                .toInstant()
+                .minusSeconds(1)
+                .toString();
+        } catch (Exception ignored) {
+            throw new ApiException(400, "expiresAt must be an ISO date or timestamp");
+        }
+    }
+
+    public List<PriceAlert> listPriceAlerts(String userId) {
+        if (databaseStore.isReady()) return databaseStore.listPriceAlerts(userId);
+        return priceAlerts.stream()
+            .filter(item -> item.userId().equals(userId))
+            .sorted(Comparator.comparing(PriceAlert::createdAt).reversed())
+            .toList();
+    }
+
+    public List<PriceAlert> listAllPriceAlerts() {
+        if (databaseStore.isReady()) return databaseStore.listAllPriceAlerts(ADMIN_PRICE_ALERT_LIMIT);
+        return priceAlerts.stream()
+            .sorted(Comparator.comparing(PriceAlert::createdAt).reversed())
+            .limit(ADMIN_PRICE_ALERT_LIMIT)
+            .toList();
+    }
+
+    /** Idempotent per (kind, slug): an existing alert is reactivated and its email refreshed. */
+    public synchronized PriceAlert addPriceAlert(GuestUserRecord user, PriceAlertRequest request) {
+        String kind = request.kind().trim().toLowerCase(Locale.ROOT);
+        if (!PriceAlert.KINDS.contains(kind)) throw new ApiException(400, "Invalid alert kind");
+        String slug = request.slug().trim();
+        String requestedEmail = trimToNull(request.email());
+        String email = requestedEmail == null ? user.email() : requestedEmail.toLowerCase(Locale.ROOT);
+        List<PriceAlert> mine = listPriceAlerts(user.id());
+        PriceAlert existing = mine.stream()
+            .filter(item -> kind.equals(item.kind()) && slug.equals(item.slug()))
+            .findFirst()
+            .orElse(null);
+        if (existing != null) {
+            if (existing.active() && email.equals(existing.email())) return existing;
+            PriceAlert refreshed = new PriceAlert(
+                existing.id(), existing.userId(), kind, slug, email, existing.createdAt(), true
+            );
+            if (databaseStore.isReady() && !databaseStore.savePriceAlert(refreshed)) {
+                throw new ApiException(503, "Could not update price alert");
+            }
+            priceAlerts.removeIf(item -> item.id().equals(existing.id()));
+            priceAlerts.add(0, refreshed);
+            return refreshed;
+        }
+        if (mine.size() >= MAX_PRICE_ALERTS_PER_USER) {
+            throw new ApiException(400, "You can keep up to " + MAX_PRICE_ALERTS_PER_USER + " price alerts");
+        }
+        PriceAlert alert = new PriceAlert(
+            "pal_" + Instant.now().toEpochMilli() + "_" + randomHex(3),
+            user.id(),
+            kind,
+            slug,
+            email,
+            Instant.now().toString(),
+            true
+        );
+        priceAlerts.add(0, alert);
+        if (databaseStore.isReady() && !databaseStore.savePriceAlert(alert)) {
+            priceAlerts.removeIf(item -> item.id().equals(alert.id()));
+            throw new ApiException(503, "Could not create price alert");
+        }
+        return alert;
+    }
+
+    public synchronized void deletePriceAlert(String userId, String id) {
+        boolean owned = listPriceAlerts(userId).stream().anyMatch(item -> item.id().equals(id));
+        if (!owned) throw new ApiException(404, "Price alert not found");
+        if (databaseStore.isReady() && !databaseStore.deletePriceAlert(id, userId)) {
+            throw new ApiException(503, "Could not delete price alert");
+        }
+        priceAlerts.removeIf(item -> item.id().equals(id) && item.userId().equals(userId));
+    }
+
+    private static String firstName(String name) {
+        if (name == null || name.isBlank()) return "Guest";
+        return name.trim().split("\\s+", 2)[0];
     }
 
     public GuestUserRecord findUserById(String id) {

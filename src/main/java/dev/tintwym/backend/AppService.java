@@ -437,6 +437,12 @@ public class AppService {
             redemption = accountService.attachRedemptionToBooking(redemptionId, userId, id);
             discountUsd = redemption.discountUsd();
         }
+        String promoCode = trimToNull(request.promoCode());
+        if (promoCode != null) {
+            if (guest == null) throw new ApiException(401, "Login required to use a promo code");
+            GuestPromoClaim claim = accountService.promoClaimForBooking(guest.id(), promoCode);
+            discountUsd = discountUsd == null ? claim.discountUsd() : Math.max(discountUsd, claim.discountUsd());
+        }
 
         BookingInquiry inquiry = new BookingInquiry(
             id,
@@ -1159,6 +1165,32 @@ public class AppService {
             throw new ApiException(400, "Itinerary share is available after confirmation");
         }
         return ensureBookingGuestShareInternal(bookingId, true);
+    }
+
+    public void requireCatalogItem(String kind, String slug) {
+        String normalizedKind = kind == null ? "" : kind.trim().toLowerCase(Locale.ROOT);
+        String normalizedSlug = slug == null ? "" : slug.trim();
+        boolean exists = switch (normalizedKind) {
+            case "homestay" -> getHomestay(normalizedSlug) != null;
+            case "tour" -> getTour(normalizedSlug) != null;
+            case "package" -> getPackage(normalizedSlug) != null;
+            default -> throw new ApiException(400, "Invalid alert kind");
+        };
+        if (!exists) throw new ApiException(404, "Catalog item not found");
+    }
+
+    public synchronized GuestBookingView cancelBookingForUser(String userId, String bookingId) {
+        BookingInquiry booking = requireBooking(bookingId);
+        if (!userId.equals(booking.userId())) {
+            throw new ApiException(403, "Not your inquiry");
+        }
+        String status = booking.statusOrNew();
+        if (!"new".equals(status) && !"replied".equals(status)) {
+            throw new ApiException(400, "Only new or replied inquiries can be canceled");
+        }
+        BookingInquiry canceled = booking.withStatus("canceled", Instant.now().toString());
+        replaceBooking(canceled);
+        return toGuestBookingView(canceled);
     }
 
     private ShareLinkResponse ensureBookingGuestShareInternal(String bookingId, boolean requireConfirmed) {
@@ -2106,7 +2138,7 @@ public class AppService {
             switch (status) {
                 case "replied" -> statusReplied++;
                 case "confirmed" -> statusConfirmed++;
-                case "closed" -> statusClosed++;
+                case "closed", "canceled" -> statusClosed++;
                 default -> statusNew++;
             }
             if ("replied".equals(status) || "confirmed".equals(status) || "closed".equals(status)) {

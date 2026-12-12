@@ -320,7 +320,8 @@ record BookingRequest(
     @NotNull @Min(1) @Max(20) Integer guests,
     @Size(max = 2000) String message,
     String website,
-    String redemptionId
+    String redemptionId,
+    @Size(max = 32) String promoCode
 ) {}
 
 record BookingInquiry(
@@ -353,7 +354,7 @@ record BookingInquiry(
     String stripePaymentIntentId,
     Integer depositAmountUsd
 ) {
-    static final List<String> STATUSES = List.of("new", "replied", "confirmed", "closed");
+    static final List<String> STATUSES = List.of("new", "replied", "confirmed", "closed", "canceled");
     static final List<String> DEPOSIT_STATUSES = List.of("none", "requested", "pending", "paid");
 
     String statusOrNew() {
@@ -851,4 +852,107 @@ record CatalogSearchResponse(
     LocalizedString understood,
     CatalogSearchStayFilters stays,
     CatalogSearchTourFilters tours
+) {}
+
+/** Saved co-traveler contact for faster booking forms (no passport data). */
+@JsonIgnoreProperties(ignoreUnknown = true)
+record GuestTraveler(
+    String id,
+    String userId,
+    String name,
+    String email,
+    String phone,
+    String createdAt
+) {}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record GuestTravelerRequest(
+    @NotBlank @Size(max = 120) String name,
+    @NotBlank @Email @Size(max = 254) String email,
+    @Size(max = 40) String phone
+) {}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record PromoCode(
+    String id,
+    String code,
+    int discountUsd,
+    int maxRedemptions,
+    int usedCount,
+    boolean active,
+    /** ISO instant; null means no expiry. */
+    String expiresAt,
+    String note,
+    String createdAt
+) {}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record PromoCodeCreateRequest(
+    @NotBlank @Size(min = 3, max = 32) String code,
+    @NotNull @Min(1) @Max(10000) Integer discountUsd,
+    @NotNull @Min(1) @Max(1000000) Integer maxRedemptions,
+    Boolean active,
+    /** ISO instant or YYYY-MM-DD (expires end of that day UTC). */
+    @Size(max = 40) String expiresAt,
+    @Size(max = 500) String note
+) {}
+
+/** Null fields are left unchanged; send an empty expiresAt to clear the expiry. */
+@JsonIgnoreProperties(ignoreUnknown = true)
+record PromoCodeUpdateRequest(
+    @Min(1) @Max(10000) Integer discountUsd,
+    @Min(1) @Max(1000000) Integer maxRedemptions,
+    Boolean active,
+    @Size(max = 40) String expiresAt,
+    @Size(max = 500) String note
+) {}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record GuestPromoClaim(
+    String id,
+    String userId,
+    String promoId,
+    String code,
+    int discountUsd,
+    String claimedAt
+) {}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record ClaimPromoRequest(@NotBlank @Size(max = 32) String code) {}
+
+/** Persisted wishlist snapshot behind a public share token. */
+@JsonIgnoreProperties(ignoreUnknown = true)
+record SavedShareRecord(
+    String token,
+    String userId,
+    List<SavedItem> items,
+    String ownerFirstName,
+    String createdAt
+) {}
+
+record PublicSavedShare(
+    String ownerFirstName,
+    List<SavedItem> items,
+    String createdAt
+) {}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record PriceAlert(
+    String id,
+    String userId,
+    /** homestay | tour | package */
+    String kind,
+    String slug,
+    String email,
+    String createdAt,
+    boolean active
+) {
+    static final List<String> KINDS = List.of("homestay", "tour", "package");
+}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record PriceAlertRequest(
+    @NotBlank String kind,
+    @NotBlank @Size(max = 120) String slug,
+    @Email @Size(max = 254) String email
 ) {}

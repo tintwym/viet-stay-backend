@@ -250,6 +250,16 @@ public class ApiController {
         return appService.shareBookingForUser(user.id(), id);
     }
 
+    @PostMapping("/me/bookings/{id}/cancel")
+    public GuestBookingView cancelMyBooking(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
+        @PathVariable String id
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return appService.cancelBookingForUser(user.id(), id);
+    }
+
     @PostMapping("/me/bookings/{id}/deposit-checkout")
     public DepositCheckoutResponse myBookingDepositCheckout(
         @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -352,6 +362,111 @@ public class ApiController {
     ) {
         GuestUserRecord user = requireGuest(http, authorization);
         return appService.accounts().putSaved(user.id(), body.items());
+    }
+
+    @PostMapping("/me/saved/share")
+    public ShareLinkResponse shareMySaved(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return appService.accounts().shareSaved(user);
+    }
+
+    @GetMapping("/share/saved/{token}")
+    public PublicSavedShare publicSavedShare(@PathVariable String token) {
+        return appService.accounts().publicSavedShare(token);
+    }
+
+    @GetMapping("/me/travelers")
+    public List<GuestTraveler> myTravelers(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return appService.accounts().listTravelers(user.id());
+    }
+
+    @PostMapping("/me/travelers")
+    public GuestTraveler addTraveler(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
+        @Valid @RequestBody GuestTravelerRequest body
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return appService.accounts().addTraveler(user.id(), body);
+    }
+
+    @PatchMapping("/me/travelers/{id}")
+    public GuestTraveler updateTraveler(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
+        @PathVariable String id,
+        @Valid @RequestBody GuestTravelerRequest body
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return appService.accounts().updateTraveler(user.id(), id, body);
+    }
+
+    @DeleteMapping("/me/travelers/{id}")
+    public Map<String, Boolean> deleteTraveler(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
+        @PathVariable String id
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        appService.accounts().deleteTraveler(user.id(), id);
+        return Map.of("ok", true);
+    }
+
+    @GetMapping("/me/promos")
+    public List<GuestPromoClaim> myPromos(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return appService.accounts().listPromoClaims(user.id());
+    }
+
+    @PostMapping("/me/promos")
+    public GuestPromoClaim claimPromo(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
+        @Valid @RequestBody ClaimPromoRequest body
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return appService.accounts().claimPromo(user.id(), body.code());
+    }
+
+    @GetMapping("/me/price-alerts")
+    public List<PriceAlert> myPriceAlerts(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return appService.accounts().listPriceAlerts(user.id());
+    }
+
+    @PostMapping("/me/price-alerts")
+    public PriceAlert addPriceAlert(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
+        @Valid @RequestBody PriceAlertRequest body
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        appService.requireCatalogItem(body.kind(), body.slug());
+        return appService.accounts().addPriceAlert(user, body);
+    }
+
+    @DeleteMapping("/me/price-alerts/{id}")
+    public Map<String, Boolean> deletePriceAlert(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
+        @PathVariable String id
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        appService.accounts().deletePriceAlert(user.id(), id);
+        return Map.of("ok", true);
     }
 
     @PostMapping("/admin/login")
@@ -474,6 +589,52 @@ public class ApiController {
     ) {
         appService.requireAdminMutation(authorization);
         return appService.accounts().updateRedemption(id, request.status(), request.discountUsd());
+    }
+
+    @GetMapping("/admin/promos")
+    public List<PromoCode> adminPromos(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        appService.requireAdmin(authorization);
+        return appService.accounts().listPromoCodes();
+    }
+
+    @PostMapping("/admin/promos")
+    public PromoCode createPromo(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @Valid @RequestBody PromoCodeCreateRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        PromoCode promo = appService.accounts().createPromoCode(request);
+        appService.recordAudit(actor, "promo.create", "promo", promo.id(), promo.code());
+        return promo;
+    }
+
+    @PatchMapping("/admin/promos/{id}")
+    public PromoCode updatePromo(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody PromoCodeUpdateRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        PromoCode promo = appService.accounts().updatePromoCode(id, request);
+        appService.recordAudit(actor, "promo.update", "promo", promo.id(), promo.code());
+        return promo;
+    }
+
+    @DeleteMapping("/admin/promos/{id}")
+    public Map<String, Boolean> deletePromo(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        appService.accounts().deletePromoCode(id);
+        appService.recordAudit(actor, "promo.delete", "promo", id);
+        return Map.of("ok", true);
+    }
+
+    @GetMapping("/admin/price-alerts")
+    public List<PriceAlert> adminPriceAlerts(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        appService.requireAdmin(authorization);
+        return appService.accounts().listAllPriceAlerts();
     }
 
     @GetMapping("/admin/calendar-blocks")
