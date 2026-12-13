@@ -1140,3 +1140,180 @@ record GuestPreferencesRequest(
     @Size(max = 3) String currency,
     @Size(max = 1000) String notes
 ) {}
+
+/** Room inventory under a homestay (admin ops). */
+@JsonIgnoreProperties(ignoreUnknown = true)
+record StayRoom(
+    String id,
+    String staySlug,
+    String name,
+    /** single | double | twin | family | dormitory | other */
+    String roomType,
+    int capacityAdults,
+    int capacityChildren,
+    List<String> facilities,
+    int priceUsd,
+    int inventoryCount,
+    /** active | inactive | maintenance */
+    String status,
+    String notes,
+    String createdAt,
+    String updatedAt
+) {
+    static final List<String> ROOM_TYPES =
+        List.of("single", "double", "twin", "family", "dormitory", "other");
+    static final List<String> STATUSES = List.of("active", "inactive", "maintenance");
+}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record StayRoomRequest(
+    @NotBlank @Size(max = 80) String staySlug,
+    @NotBlank @Size(max = 120) String name,
+    @NotBlank String roomType,
+    @NotNull @Min(1) @Max(20) Integer capacityAdults,
+    @Min(0) @Max(20) Integer capacityChildren,
+    List<@Size(max = 60) String> facilities,
+    @NotNull @Min(0) @Max(100000) Integer priceUsd,
+    @NotNull @Min(0) @Max(500) Integer inventoryCount,
+    @NotBlank String status,
+    @Size(max = 1000) String notes
+) {}
+
+/** Tour guide roster (admin ops). */
+@JsonIgnoreProperties(ignoreUnknown = true)
+record TourGuide(
+    String id,
+    String name,
+    String email,
+    String phone,
+    List<String> languages,
+    String specialization,
+    Integer experienceYears,
+    Integer dailyFeeUsd,
+    /** active | inactive | suspended */
+    String status,
+    String notes,
+    String createdAt,
+    String updatedAt
+) {
+    static final List<String> STATUSES = List.of("active", "inactive", "suspended");
+}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record TourGuideRequest(
+    @NotBlank @Size(max = 120) String name,
+    @Email @Size(max = 200) String email,
+    @Size(max = 40) String phone,
+    List<@Size(max = 40) String> languages,
+    @Size(max = 120) String specialization,
+    @Min(0) @Max(60) Integer experienceYears,
+    @Min(0) @Max(10000) Integer dailyFeeUsd,
+    @NotBlank String status,
+    @Size(max = 1000) String notes
+) {}
+
+/** Transport / vehicle roster (admin ops). */
+@JsonIgnoreProperties(ignoreUnknown = true)
+record TransportVehicle(
+    String id,
+    String label,
+    String vehicleType,
+    String plateNumber,
+    String model,
+    int capacity,
+    String driverName,
+    String driverPhone,
+    Integer transferPriceUsd,
+    /** available | assigned | maintenance | inactive */
+    String status,
+    String notes,
+    String createdAt,
+    String updatedAt
+) {
+    static final List<String> STATUSES =
+        List.of("available", "assigned", "maintenance", "inactive");
+}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record TransportVehicleRequest(
+    @NotBlank @Size(max = 120) String label,
+    @NotBlank @Size(max = 60) String vehicleType,
+    @Size(max = 40) String plateNumber,
+    @Size(max = 80) String model,
+    @NotNull @Min(1) @Max(60) Integer capacity,
+    @Size(max = 120) String driverName,
+    @Size(max = 40) String driverPhone,
+    @Min(0) @Max(10000) Integer transferPriceUsd,
+    @NotBlank String status,
+    @Size(max = 1000) String notes
+) {}
+
+/** Operating expense line (admin finance). */
+@JsonIgnoreProperties(ignoreUnknown = true)
+record FinanceExpense(
+    String id,
+    /** ops | guide | transport | property | marketing | other */
+    String category,
+    double amountUsd,
+    String description,
+    /** ISO date YYYY-MM-DD */
+    String incurredOn,
+    /** pending | paid | void */
+    String status,
+    String notes,
+    String createdAt,
+    String updatedAt
+) {
+    static final List<String> CATEGORIES =
+        List.of("ops", "guide", "transport", "property", "marketing", "other");
+    static final List<String> STATUSES = List.of("pending", "paid", "void");
+}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record FinanceExpenseRequest(
+    @NotBlank String category,
+    @NotNull @Min(0) @Max(1000000) Double amountUsd,
+    @NotBlank @Size(max = 400) String description,
+    @NotBlank String incurredOn,
+    @NotBlank String status,
+    @Size(max = 1000) String notes
+) {}
+
+/** Guest / ops support ticket (admin). */
+@JsonIgnoreProperties(ignoreUnknown = true)
+record SupportTicket(
+    String id,
+    String subject,
+    String guestName,
+    String guestEmail,
+    String bookingId,
+    /** booking | payment | account | general */
+    String category,
+    /** low | normal | high */
+    String priority,
+    /** open | in_progress | resolved | closed */
+    String status,
+    String body,
+    String adminNotes,
+    String createdAt,
+    String updatedAt
+) {
+    static final List<String> CATEGORIES =
+        List.of("booking", "payment", "account", "general");
+    static final List<String> PRIORITIES = List.of("low", "normal", "high");
+    static final List<String> STATUSES =
+        List.of("open", "in_progress", "resolved", "closed");
+}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+record SupportTicketRequest(
+    @NotBlank @Size(max = 200) String subject,
+    @Size(max = 120) String guestName,
+    @Email @Size(max = 200) String guestEmail,
+    @Size(max = 80) String bookingId,
+    @NotBlank String category,
+    @NotBlank String priority,
+    @NotBlank String status,
+    @NotBlank @Size(max = 4000) String body,
+    @Size(max = 2000) String adminNotes
+) {}

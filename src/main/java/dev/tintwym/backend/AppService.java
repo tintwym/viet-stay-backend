@@ -32,6 +32,11 @@ public class AppService {
     private final List<TourDeparture> tourDepartures = new CopyOnWriteArrayList<>();
     private final List<ModeratedStayReview> moderatedStayReviews = new CopyOnWriteArrayList<>();
     private final List<AppAlert> appAlerts = new CopyOnWriteArrayList<>();
+    private final List<StayRoom> stayRooms = new CopyOnWriteArrayList<>();
+    private final List<TourGuide> tourGuides = new CopyOnWriteArrayList<>();
+    private final List<TransportVehicle> transportVehicles = new CopyOnWriteArrayList<>();
+    private final List<FinanceExpense> financeExpenses = new CopyOnWriteArrayList<>();
+    private final List<SupportTicket> supportTickets = new CopyOnWriteArrayList<>();
     private final java.util.concurrent.atomic.AtomicBoolean alertsSeeded =
         new java.util.concurrent.atomic.AtomicBoolean(false);
     private static final int AUDIT_MEMORY_CAP = 500;
@@ -296,6 +301,418 @@ public class AppService {
         db.forEach(item -> merged.put(item.id(), item));
         appAlerts.forEach(item -> merged.putIfAbsent(item.id(), item));
         return new ArrayList<>(merged.values());
+    }
+
+    private static String newOpsId(String prefix) {
+        return prefix + Instant.now().toEpochMilli() + "_"
+            + Integer.toHexString(ThreadLocalRandom.current().nextInt(0x1000, 0xffff));
+    }
+
+    private static String nowIso() {
+        return Instant.now().toString();
+    }
+
+    private static String normalizeEnum(String raw, List<String> allowed, String field) {
+        String key = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if (!allowed.contains(key)) {
+            throw new ApiException(400, field + " must be one of: " + String.join(", ", allowed));
+        }
+        return key;
+    }
+
+    private static String blankToNull(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static List<String> cleanStringList(@Nullable List<String> raw, int maxItems, int maxLen) {
+        if (raw == null || raw.isEmpty()) return List.of();
+        List<String> out = new ArrayList<>();
+        for (String item : raw) {
+            if (item == null) continue;
+            String trimmed = item.trim();
+            if (trimmed.isEmpty()) continue;
+            if (trimmed.length() > maxLen) {
+                trimmed = trimmed.substring(0, maxLen);
+            }
+            out.add(trimmed);
+            if (out.size() >= maxItems) break;
+        }
+        return List.copyOf(out);
+    }
+
+    private static void requireIsoDate(String raw, String field) {
+        try {
+            LocalDate.parse(raw.trim());
+        } catch (Exception exception) {
+            throw new ApiException(400, "Invalid " + field);
+        }
+    }
+
+    private <T> List<T> mergeOps(
+        String kind,
+        Class<T> type,
+        List<T> memory,
+        java.util.function.Function<T, String> idOf
+    ) {
+        List<T> db = databaseStore.isReady() ? databaseStore.listOpsEntities(kind, type) : List.of();
+        if (db.isEmpty()) {
+            return List.copyOf(memory);
+        }
+        Map<String, T> merged = new java.util.LinkedHashMap<>();
+        db.forEach(item -> merged.put(idOf.apply(item), item));
+        memory.forEach(item -> merged.putIfAbsent(idOf.apply(item), item));
+        return new ArrayList<>(merged.values());
+    }
+
+    public List<StayRoom> listStayRoomsAdmin(@Nullable String staySlug) {
+        List<StayRoom> all = mergeOps("stay_room", StayRoom.class, stayRooms, StayRoom::id);
+        if (staySlug == null || staySlug.isBlank()) {
+            return all.stream()
+                .sorted(Comparator.comparing(StayRoom::staySlug).thenComparing(StayRoom::name))
+                .toList();
+        }
+        String slug = staySlug.trim();
+        return all.stream()
+            .filter(room -> slug.equals(room.staySlug()))
+            .sorted(Comparator.comparing(StayRoom::name))
+            .toList();
+    }
+
+    public StayRoom createStayRoom(AdminContext actor, StayRoomRequest request) {
+        StayRoom room = buildStayRoom(newOpsId("room_"), request, nowIso(), nowIso());
+        stayRooms.removeIf(item -> item.id().equals(room.id()));
+        stayRooms.add(0, room);
+        if (databaseStore.isReady() && !databaseStore.saveOpsEntity("stay_room", room.id(), room)) {
+            stayRooms.removeIf(item -> item.id().equals(room.id()));
+            throw new ApiException(503, "Could not save room");
+        }
+        recordAudit(actor, "room.create", "stay_room", room.id(), room.staySlug());
+        return room;
+    }
+
+    public StayRoom updateStayRoom(AdminContext actor, String id, StayRoomRequest request) {
+        StayRoom existing = listStayRoomsAdmin(null).stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElse(null);
+        if (existing == null) throw new ApiException(404, "Room not found");
+        StayRoom updated = buildStayRoom(existing.id(), request, existing.createdAt(), nowIso());
+        stayRooms.removeIf(item -> item.id().equals(id));
+        stayRooms.add(0, updated);
+        if (databaseStore.isReady() && !databaseStore.saveOpsEntity("stay_room", updated.id(), updated)) {
+            throw new ApiException(503, "Could not update room");
+        }
+        recordAudit(actor, "room.update", "stay_room", id, updated.staySlug());
+        return updated;
+    }
+
+    public void deleteStayRoom(AdminContext actor, String id) {
+        StayRoom existing = listStayRoomsAdmin(null).stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElse(null);
+        if (existing == null) throw new ApiException(404, "Room not found");
+        stayRooms.removeIf(item -> item.id().equals(id));
+        if (databaseStore.isReady()) databaseStore.deleteOpsEntity(id);
+        recordAudit(actor, "room.delete", "stay_room", id, existing.staySlug());
+    }
+
+    private StayRoom buildStayRoom(String id, StayRoomRequest request, String createdAt, String updatedAt) {
+        String staySlug = request.staySlug().trim();
+        boolean knownStay = mergeHomestays().stream().anyMatch(stay -> stay.slug().equals(staySlug));
+        if (!knownStay) {
+            throw new ApiException(400, "Unknown stay slug");
+        }
+        return new StayRoom(
+            id,
+            staySlug,
+            request.name().trim(),
+            normalizeEnum(request.roomType(), StayRoom.ROOM_TYPES, "roomType"),
+            request.capacityAdults(),
+            request.capacityChildren() == null ? 0 : request.capacityChildren(),
+            cleanStringList(request.facilities(), 20, 60),
+            request.priceUsd(),
+            request.inventoryCount(),
+            normalizeEnum(request.status(), StayRoom.STATUSES, "status"),
+            blankToNull(request.notes()),
+            createdAt,
+            updatedAt
+        );
+    }
+
+    public List<TourGuide> listTourGuidesAdmin() {
+        return mergeOps("tour_guide", TourGuide.class, tourGuides, TourGuide::id).stream()
+            .sorted(Comparator.comparing(TourGuide::name, String.CASE_INSENSITIVE_ORDER))
+            .toList();
+    }
+
+    public TourGuide createTourGuide(AdminContext actor, TourGuideRequest request) {
+        TourGuide guide = buildTourGuide(newOpsId("guide_"), request, nowIso(), nowIso());
+        tourGuides.removeIf(item -> item.id().equals(guide.id()));
+        tourGuides.add(0, guide);
+        if (databaseStore.isReady() && !databaseStore.saveOpsEntity("tour_guide", guide.id(), guide)) {
+            tourGuides.removeIf(item -> item.id().equals(guide.id()));
+            throw new ApiException(503, "Could not save guide");
+        }
+        recordAudit(actor, "guide.create", "tour_guide", guide.id(), guide.name());
+        return guide;
+    }
+
+    public TourGuide updateTourGuide(AdminContext actor, String id, TourGuideRequest request) {
+        TourGuide existing = listTourGuidesAdmin().stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElse(null);
+        if (existing == null) throw new ApiException(404, "Guide not found");
+        TourGuide updated = buildTourGuide(existing.id(), request, existing.createdAt(), nowIso());
+        tourGuides.removeIf(item -> item.id().equals(id));
+        tourGuides.add(0, updated);
+        if (databaseStore.isReady() && !databaseStore.saveOpsEntity("tour_guide", updated.id(), updated)) {
+            throw new ApiException(503, "Could not update guide");
+        }
+        recordAudit(actor, "guide.update", "tour_guide", id, updated.name());
+        return updated;
+    }
+
+    public void deleteTourGuide(AdminContext actor, String id) {
+        TourGuide existing = listTourGuidesAdmin().stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElse(null);
+        if (existing == null) throw new ApiException(404, "Guide not found");
+        tourGuides.removeIf(item -> item.id().equals(id));
+        if (databaseStore.isReady()) databaseStore.deleteOpsEntity(id);
+        recordAudit(actor, "guide.delete", "tour_guide", id, existing.name());
+    }
+
+    private TourGuide buildTourGuide(String id, TourGuideRequest request, String createdAt, String updatedAt) {
+        return new TourGuide(
+            id,
+            request.name().trim(),
+            blankToNull(request.email()),
+            blankToNull(request.phone()),
+            cleanStringList(request.languages(), 12, 40),
+            blankToNull(request.specialization()),
+            request.experienceYears(),
+            request.dailyFeeUsd(),
+            normalizeEnum(request.status(), TourGuide.STATUSES, "status"),
+            blankToNull(request.notes()),
+            createdAt,
+            updatedAt
+        );
+    }
+
+    public List<TransportVehicle> listTransportVehiclesAdmin() {
+        return mergeOps("transport_vehicle", TransportVehicle.class, transportVehicles, TransportVehicle::id)
+            .stream()
+            .sorted(Comparator.comparing(TransportVehicle::label, String.CASE_INSENSITIVE_ORDER))
+            .toList();
+    }
+
+    public TransportVehicle createTransportVehicle(AdminContext actor, TransportVehicleRequest request) {
+        TransportVehicle vehicle = buildTransportVehicle(newOpsId("veh_"), request, nowIso(), nowIso());
+        transportVehicles.removeIf(item -> item.id().equals(vehicle.id()));
+        transportVehicles.add(0, vehicle);
+        if (databaseStore.isReady() && !databaseStore.saveOpsEntity("transport_vehicle", vehicle.id(), vehicle)) {
+            transportVehicles.removeIf(item -> item.id().equals(vehicle.id()));
+            throw new ApiException(503, "Could not save vehicle");
+        }
+        recordAudit(actor, "vehicle.create", "transport_vehicle", vehicle.id(), vehicle.label());
+        return vehicle;
+    }
+
+    public TransportVehicle updateTransportVehicle(
+        AdminContext actor,
+        String id,
+        TransportVehicleRequest request
+    ) {
+        TransportVehicle existing = listTransportVehiclesAdmin().stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElse(null);
+        if (existing == null) throw new ApiException(404, "Vehicle not found");
+        TransportVehicle updated = buildTransportVehicle(existing.id(), request, existing.createdAt(), nowIso());
+        transportVehicles.removeIf(item -> item.id().equals(id));
+        transportVehicles.add(0, updated);
+        if (databaseStore.isReady() && !databaseStore.saveOpsEntity("transport_vehicle", updated.id(), updated)) {
+            throw new ApiException(503, "Could not update vehicle");
+        }
+        recordAudit(actor, "vehicle.update", "transport_vehicle", id, updated.label());
+        return updated;
+    }
+
+    public void deleteTransportVehicle(AdminContext actor, String id) {
+        TransportVehicle existing = listTransportVehiclesAdmin().stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElse(null);
+        if (existing == null) throw new ApiException(404, "Vehicle not found");
+        transportVehicles.removeIf(item -> item.id().equals(id));
+        if (databaseStore.isReady()) databaseStore.deleteOpsEntity(id);
+        recordAudit(actor, "vehicle.delete", "transport_vehicle", id, existing.label());
+    }
+
+    private TransportVehicle buildTransportVehicle(
+        String id,
+        TransportVehicleRequest request,
+        String createdAt,
+        String updatedAt
+    ) {
+        return new TransportVehicle(
+            id,
+            request.label().trim(),
+            request.vehicleType().trim(),
+            blankToNull(request.plateNumber()),
+            blankToNull(request.model()),
+            request.capacity(),
+            blankToNull(request.driverName()),
+            blankToNull(request.driverPhone()),
+            request.transferPriceUsd(),
+            normalizeEnum(request.status(), TransportVehicle.STATUSES, "status"),
+            blankToNull(request.notes()),
+            createdAt,
+            updatedAt
+        );
+    }
+
+    public List<FinanceExpense> listFinanceExpensesAdmin() {
+        return mergeOps("finance_expense", FinanceExpense.class, financeExpenses, FinanceExpense::id).stream()
+            .sorted(Comparator.comparing(FinanceExpense::incurredOn).reversed())
+            .toList();
+    }
+
+    public FinanceExpense createFinanceExpense(AdminContext actor, FinanceExpenseRequest request) {
+        FinanceExpense expense = buildFinanceExpense(newOpsId("exp_"), request, nowIso(), nowIso());
+        financeExpenses.removeIf(item -> item.id().equals(expense.id()));
+        financeExpenses.add(0, expense);
+        if (databaseStore.isReady() && !databaseStore.saveOpsEntity("finance_expense", expense.id(), expense)) {
+            financeExpenses.removeIf(item -> item.id().equals(expense.id()));
+            throw new ApiException(503, "Could not save expense");
+        }
+        recordAudit(actor, "expense.create", "finance_expense", expense.id(), expense.category());
+        return expense;
+    }
+
+    public FinanceExpense updateFinanceExpense(AdminContext actor, String id, FinanceExpenseRequest request) {
+        FinanceExpense existing = listFinanceExpensesAdmin().stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElse(null);
+        if (existing == null) throw new ApiException(404, "Expense not found");
+        FinanceExpense updated = buildFinanceExpense(existing.id(), request, existing.createdAt(), nowIso());
+        financeExpenses.removeIf(item -> item.id().equals(id));
+        financeExpenses.add(0, updated);
+        if (databaseStore.isReady() && !databaseStore.saveOpsEntity("finance_expense", updated.id(), updated)) {
+            throw new ApiException(503, "Could not update expense");
+        }
+        recordAudit(actor, "expense.update", "finance_expense", id, updated.category());
+        return updated;
+    }
+
+    public void deleteFinanceExpense(AdminContext actor, String id) {
+        FinanceExpense existing = listFinanceExpensesAdmin().stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElse(null);
+        if (existing == null) throw new ApiException(404, "Expense not found");
+        financeExpenses.removeIf(item -> item.id().equals(id));
+        if (databaseStore.isReady()) databaseStore.deleteOpsEntity(id);
+        recordAudit(actor, "expense.delete", "finance_expense", id, existing.category());
+    }
+
+    private FinanceExpense buildFinanceExpense(
+        String id,
+        FinanceExpenseRequest request,
+        String createdAt,
+        String updatedAt
+    ) {
+        requireIsoDate(request.incurredOn(), "incurredOn");
+        return new FinanceExpense(
+            id,
+            normalizeEnum(request.category(), FinanceExpense.CATEGORIES, "category"),
+            request.amountUsd(),
+            request.description().trim(),
+            request.incurredOn().trim(),
+            normalizeEnum(request.status(), FinanceExpense.STATUSES, "status"),
+            blankToNull(request.notes()),
+            createdAt,
+            updatedAt
+        );
+    }
+
+    public List<SupportTicket> listSupportTicketsAdmin(@Nullable String status) {
+        List<SupportTicket> all = mergeOps("support_ticket", SupportTicket.class, supportTickets, SupportTicket::id);
+        List<SupportTicket> filtered = all;
+        if (status != null && !status.isBlank()) {
+            String key = status.trim().toLowerCase(Locale.ROOT);
+            filtered = all.stream().filter(item -> key.equals(item.status())).toList();
+        }
+        return filtered.stream()
+            .sorted(Comparator.comparing(SupportTicket::updatedAt).reversed())
+            .toList();
+    }
+
+    public SupportTicket createSupportTicket(AdminContext actor, SupportTicketRequest request) {
+        SupportTicket ticket = buildSupportTicket(newOpsId("tkt_"), request, nowIso(), nowIso());
+        supportTickets.removeIf(item -> item.id().equals(ticket.id()));
+        supportTickets.add(0, ticket);
+        if (databaseStore.isReady() && !databaseStore.saveOpsEntity("support_ticket", ticket.id(), ticket)) {
+            supportTickets.removeIf(item -> item.id().equals(ticket.id()));
+            throw new ApiException(503, "Could not save ticket");
+        }
+        recordAudit(actor, "ticket.create", "support_ticket", ticket.id(), ticket.category());
+        return ticket;
+    }
+
+    public SupportTicket updateSupportTicket(AdminContext actor, String id, SupportTicketRequest request) {
+        SupportTicket existing = listSupportTicketsAdmin(null).stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElse(null);
+        if (existing == null) throw new ApiException(404, "Ticket not found");
+        SupportTicket updated = buildSupportTicket(existing.id(), request, existing.createdAt(), nowIso());
+        supportTickets.removeIf(item -> item.id().equals(id));
+        supportTickets.add(0, updated);
+        if (databaseStore.isReady() && !databaseStore.saveOpsEntity("support_ticket", updated.id(), updated)) {
+            throw new ApiException(503, "Could not update ticket");
+        }
+        recordAudit(actor, "ticket.update", "support_ticket", id, updated.status());
+        return updated;
+    }
+
+    public void deleteSupportTicket(AdminContext actor, String id) {
+        SupportTicket existing = listSupportTicketsAdmin(null).stream()
+            .filter(item -> item.id().equals(id))
+            .findFirst()
+            .orElse(null);
+        if (existing == null) throw new ApiException(404, "Ticket not found");
+        supportTickets.removeIf(item -> item.id().equals(id));
+        if (databaseStore.isReady()) databaseStore.deleteOpsEntity(id);
+        recordAudit(actor, "ticket.delete", "support_ticket", id, existing.subject());
+    }
+
+    private SupportTicket buildSupportTicket(
+        String id,
+        SupportTicketRequest request,
+        String createdAt,
+        String updatedAt
+    ) {
+        return new SupportTicket(
+            id,
+            request.subject().trim(),
+            blankToNull(request.guestName()),
+            blankToNull(request.guestEmail()),
+            blankToNull(request.bookingId()),
+            normalizeEnum(request.category(), SupportTicket.CATEGORIES, "category"),
+            normalizeEnum(request.priority(), SupportTicket.PRIORITIES, "priority"),
+            normalizeEnum(request.status(), SupportTicket.STATUSES, "status"),
+            request.body().trim(),
+            blankToNull(request.adminNotes()),
+            createdAt,
+            updatedAt
+        );
     }
 
     private static LocalDate parseAlertDate(@Nullable String raw, LocalDate fallback) {

@@ -1049,6 +1049,193 @@ public class ApiController {
         return Map.of("ok", true);
     }
 
+    @GetMapping("/admin/rooms")
+    public List<StayRoom> adminRooms(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @RequestParam(required = false) String staySlug
+    ) {
+        appService.requireAdmin(authorization);
+        return appService.listStayRoomsAdmin(staySlug);
+    }
+
+    @PostMapping("/admin/rooms")
+    public StayRoom createRoom(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @Valid @RequestBody StayRoomRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.createStayRoom(actor, request);
+    }
+
+    @PatchMapping("/admin/rooms/{id}")
+    public StayRoom updateRoom(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody StayRoomRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.updateStayRoom(actor, id, request);
+    }
+
+    @DeleteMapping("/admin/rooms/{id}")
+    public Map<String, Boolean> deleteRoom(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        appService.deleteStayRoom(actor, id);
+        return Map.of("ok", true);
+    }
+
+    @GetMapping("/admin/guides")
+    public List<TourGuide> adminGuides(
+        @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        appService.requireAdmin(authorization);
+        return appService.listTourGuidesAdmin();
+    }
+
+    @PostMapping("/admin/guides")
+    public TourGuide createGuide(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @Valid @RequestBody TourGuideRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.createTourGuide(actor, request);
+    }
+
+    @PatchMapping("/admin/guides/{id}")
+    public TourGuide updateGuide(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody TourGuideRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.updateTourGuide(actor, id, request);
+    }
+
+    @DeleteMapping("/admin/guides/{id}")
+    public Map<String, Boolean> deleteGuide(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        appService.deleteTourGuide(actor, id);
+        return Map.of("ok", true);
+    }
+
+    @GetMapping("/admin/transport")
+    public List<TransportVehicle> adminTransport(
+        @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        appService.requireAdmin(authorization);
+        return appService.listTransportVehiclesAdmin();
+    }
+
+    @PostMapping("/admin/transport")
+    public TransportVehicle createTransport(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @Valid @RequestBody TransportVehicleRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.createTransportVehicle(actor, request);
+    }
+
+    @PatchMapping("/admin/transport/{id}")
+    public TransportVehicle updateTransport(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody TransportVehicleRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.updateTransportVehicle(actor, id, request);
+    }
+
+    @DeleteMapping("/admin/transport/{id}")
+    public Map<String, Boolean> deleteTransport(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        appService.deleteTransportVehicle(actor, id);
+        return Map.of("ok", true);
+    }
+
+    @GetMapping("/admin/expenses")
+    public List<FinanceExpense> adminExpenses(
+        @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        appService.requireAdmin(authorization);
+        return appService.listFinanceExpensesAdmin();
+    }
+
+    @PostMapping("/admin/expenses")
+    public FinanceExpense createExpense(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @Valid @RequestBody FinanceExpenseRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.createFinanceExpense(actor, request);
+    }
+
+    @PatchMapping("/admin/expenses/{id}")
+    public FinanceExpense updateExpense(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody FinanceExpenseRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.updateFinanceExpense(actor, id, request);
+    }
+
+    @DeleteMapping("/admin/expenses/{id}")
+    public Map<String, Boolean> deleteExpense(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        appService.deleteFinanceExpense(actor, id);
+        return Map.of("ok", true);
+    }
+
+    @GetMapping("/admin/support-tickets")
+    public List<SupportTicket> adminSupportTickets(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @RequestParam(required = false) String status
+    ) {
+        appService.requireAdmin(authorization);
+        return appService.listSupportTicketsAdmin(status);
+    }
+
+    @PostMapping("/admin/support-tickets")
+    public SupportTicket createSupportTicket(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @Valid @RequestBody SupportTicketRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.createSupportTicket(actor, request);
+    }
+
+    @PatchMapping("/admin/support-tickets/{id}")
+    public SupportTicket updateSupportTicket(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody SupportTicketRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.updateSupportTicket(actor, id, request);
+    }
+
+    @DeleteMapping("/admin/support-tickets/{id}")
+    public Map<String, Boolean> deleteSupportTicket(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        appService.deleteSupportTicket(actor, id);
+        return Map.of("ok", true);
+    }
+
     private GuestUserRecord requireGuest(HttpServletRequest http, String authorization) {
         return appService.accounts().requireGuest(authorization, SessionCookies.readGuest(http));
     }

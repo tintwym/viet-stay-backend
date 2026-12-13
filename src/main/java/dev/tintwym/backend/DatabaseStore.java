@@ -303,6 +303,18 @@ public class DatabaseStore {
                     CREATE INDEX IF NOT EXISTS idx_payment_credits_booking ON payment_credits (booking_id)
                     """);
                 statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS ops_entities (
+                      id TEXT PRIMARY KEY,
+                      kind TEXT NOT NULL,
+                      payload JSONB NOT NULL,
+                      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE INDEX IF NOT EXISTS idx_ops_entities_kind
+                    ON ops_entities (kind, updated_at DESC)
+                    """);
+                statement.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS guest_billing (
                       user_id TEXT PRIMARY KEY,
                       stripe_customer_id TEXT NOT NULL,
@@ -2065,6 +2077,66 @@ public class DatabaseStore {
             System.err.println("[db] count failed: " + exception.getMessage());
         }
         return 0;
+    }
+
+    public boolean saveOpsEntity(String kind, String id, Object payload) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            """
+            INSERT INTO ops_entities (id, kind, payload, updated_at)
+            VALUES (?, ?, CAST(? AS jsonb), NOW())
+            ON CONFLICT (id) DO UPDATE SET
+              kind = EXCLUDED.kind,
+              payload = EXCLUDED.payload,
+              updated_at = NOW()
+            """
+        )) {
+            statement.setString(1, id);
+            statement.setString(2, kind);
+            statement.setString(3, objectMapper.writeValueAsString(payload));
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            System.err.println("[db] ops entity save failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public boolean deleteOpsEntity(String id) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "DELETE FROM ops_entities WHERE id = ?"
+        )) {
+            statement.setString(1, id);
+            return statement.executeUpdate() > 0;
+        } catch (Exception exception) {
+            System.err.println("[db] ops entity delete failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public <T> List<T> listOpsEntities(String kind, Class<T> type) {
+        if (!ready) return List.of();
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            """
+            SELECT payload::text FROM ops_entities
+            WHERE kind = ?
+            ORDER BY updated_at DESC
+            LIMIT 500
+            """
+        )) {
+            statement.setString(1, kind);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<T> items = new java.util.ArrayList<>();
+                while (resultSet.next()) {
+                    items.add(objectMapper.readValue(resultSet.getString(1), type));
+                }
+                return items;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] ops entity list failed: " + exception.getMessage());
+            return List.of();
+        }
     }
 
     private Connection openConnection() throws Exception {
