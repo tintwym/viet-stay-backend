@@ -82,7 +82,10 @@ record Homestay(
     LocalizedString gettingHere,
     LocalizedString grabTip,
     /** Guest-facing category: homestay | hotel. Defaults to homestay when null. */
-    String stayType
+    String stayType,
+    Boolean featured,
+    /** active | inactive — admin ops; null means active */
+    String opsStatus
 ) {
     Homestay(
         String slug,
@@ -134,7 +137,9 @@ record Homestay(
             hostNotes,
             gettingHere,
             null,
-            "homestay"
+            "homestay",
+            null,
+            null
         );
     }
 
@@ -189,7 +194,67 @@ record Homestay(
             hostNotes,
             gettingHere,
             grabTip,
-            "homestay"
+            "homestay",
+            null,
+            null
+        );
+    }
+
+    Homestay(
+        String slug,
+        LocalizedString title,
+        LocalizedString city,
+        LocalizedString neighborhood,
+        LocalizedString summary,
+        int nightsHint,
+        int priceFromUsd,
+        int maxGuests,
+        int bedrooms,
+        int beds,
+        int bathrooms,
+        String propertyType,
+        double lat,
+        double lng,
+        String image,
+        LocalizedString imageAlt,
+        List<String> photos,
+        double rating,
+        int reviewCount,
+        List<LocalizedString> amenities,
+        List<String> tags,
+        LocalizedString hostNotes,
+        LocalizedString gettingHere,
+        LocalizedString grabTip,
+        String stayType
+    ) {
+        this(
+            slug,
+            title,
+            city,
+            neighborhood,
+            summary,
+            nightsHint,
+            priceFromUsd,
+            maxGuests,
+            bedrooms,
+            beds,
+            bathrooms,
+            propertyType,
+            lat,
+            lng,
+            image,
+            imageAlt,
+            photos,
+            rating,
+            reviewCount,
+            amenities,
+            tags,
+            hostNotes,
+            gettingHere,
+            grabTip,
+            stayType,
+            null,
+            null
         );
     }
 }
@@ -266,6 +331,8 @@ record TourDeparture(
     String notes,
   /** When set, used instead of inquiry-derived seat counts. */
     Integer seatsBookedOverride,
+    String guideId,
+    String vehicleId,
     String createdAt
 ) {}
 
@@ -274,7 +341,9 @@ record TourDepartureRequest(
     @NotBlank String departureDate,
     @NotNull @Min(1) @Max(500) Integer capacity,
     @Size(max = 2000) String notes,
-    @Min(0) Integer seatsBookedOverride
+    @Min(0) Integer seatsBookedOverride,
+    @Size(max = 80) String guideId,
+    @Size(max = 80) String vehicleId
 ) {}
 
 record TourDeparturePublic(
@@ -304,7 +373,10 @@ record TourDepartureAdmin(
     int seatsLeft,
     String notes,
     Integer seatsBookedOverride,
-    String createdAt
+    String guideId,
+    String vehicleId,
+    String createdAt,
+    boolean assignmentConflict
 ) {}
 
 record BookingTarget(String value, String kind, LocalizedString label) {}
@@ -356,7 +428,10 @@ record BookingInquiry(
     /** none | pending | refunded | credited */
     String refundStatus,
     /** Cumulative USD refunded or credited against this inquiry. */
-    Integer refundAmountUsd
+    Integer refundAmountUsd,
+    String roomId,
+    String guideId,
+    String vehicleId
 ) {
     static final List<String> STATUSES = List.of("new", "replied", "confirmed", "closed", "canceled");
     static final List<String> DEPOSIT_STATUSES = List.of("none", "requested", "pending", "paid");
@@ -373,7 +448,7 @@ record BookingInquiry(
             hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
             confirmable, depositRequested, depositStatus, confirmationNumber,
             stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
-            nextRefundStatus, nextRefundAmountUsd
+            nextRefundStatus, nextRefundAmountUsd, roomId, guideId, vehicleId
         );
     }
 
@@ -400,7 +475,7 @@ record BookingInquiry(
             hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
             confirmable, depositRequested, depositStatus, confirmationNumber,
             stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
-            refundStatus, refundAmountUsd
+            refundStatus, refundAmountUsd, roomId, guideId, vehicleId
         );
     }
 
@@ -411,7 +486,7 @@ record BookingInquiry(
             hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
             confirmable, depositRequested, depositStatus, confirmationNumber,
             stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
-            refundStatus, refundAmountUsd
+            refundStatus, refundAmountUsd, roomId, guideId, vehicleId
         );
     }
 
@@ -422,7 +497,7 @@ record BookingInquiry(
             hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
             confirmable, depositRequested, depositStatus, confirmationNumber,
             stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
-            refundStatus, refundAmountUsd
+            refundStatus, refundAmountUsd, roomId, guideId, vehicleId
         );
     }
 
@@ -433,7 +508,7 @@ record BookingInquiry(
             notes, guestShareToken, repliedAt, replyChannel,
             confirmable, depositRequested, depositStatus, confirmationNumber,
             stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
-            refundStatus, refundAmountUsd
+            refundStatus, refundAmountUsd, roomId, guideId, vehicleId
         );
     }
 
@@ -444,7 +519,7 @@ record BookingInquiry(
             hostItineraryNotes, token, repliedAt, replyChannel,
             confirmable, depositRequested, depositStatus, confirmationNumber,
             stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
-            refundStatus, refundAmountUsd
+            refundStatus, refundAmountUsd, roomId, guideId, vehicleId
         );
     }
 
@@ -455,7 +530,7 @@ record BookingInquiry(
             hostItineraryNotes, guestShareToken, at, channel,
             confirmable, depositRequested, depositStatus, confirmationNumber,
             stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
-            refundStatus, refundAmountUsd
+            refundStatus, refundAmountUsd, roomId, guideId, vehicleId
         );
     }
 
@@ -466,7 +541,7 @@ record BookingInquiry(
             hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
             next, depositRequested, depositStatus, confirmationNumber,
             stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
-            refundStatus, refundAmountUsd
+            refundStatus, refundAmountUsd, roomId, guideId, vehicleId
         );
     }
 
@@ -484,7 +559,7 @@ record BookingInquiry(
             hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
             confirmable, next, nextDepositStatus, confirmationNumber,
             stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
-            refundStatus, refundAmountUsd
+            refundStatus, refundAmountUsd, roomId, guideId, vehicleId
         );
     }
 
@@ -495,7 +570,7 @@ record BookingInquiry(
             hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
             confirmable, depositRequested, next, confirmationNumber,
             stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
-            refundStatus, refundAmountUsd
+            refundStatus, refundAmountUsd, roomId, guideId, vehicleId
         );
     }
 
@@ -506,7 +581,7 @@ record BookingInquiry(
             hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
             confirmable, depositRequested, depositStatus, number,
             stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
-            refundStatus, refundAmountUsd
+            refundStatus, refundAmountUsd, roomId, guideId, vehicleId
         );
     }
 
@@ -522,7 +597,18 @@ record BookingInquiry(
             hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
             confirmable, depositRequested, nextDepositStatus, confirmationNumber,
             checkoutSessionId, paymentIntentId, amountUsd != null ? amountUsd : depositAmountUsd,
-            refundStatus, refundAmountUsd
+            refundStatus, refundAmountUsd, roomId, guideId, vehicleId
+        );
+    }
+
+    BookingInquiry withAssignments(String nextRoomId, String nextGuideId, String nextVehicleId) {
+        return new BookingInquiry(
+            id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
+            createdAt, status, updatedAt, userId, pointsAwarded, redemptionId, discountUsd,
+            hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
+            confirmable, depositRequested, depositStatus, confirmationNumber,
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
+            refundStatus, refundAmountUsd, nextRoomId, nextGuideId, nextVehicleId
         );
     }
 }
@@ -538,7 +624,31 @@ record BookingStatusRequest(
     @Size(max = 2000) String hostItineraryNotes,
     @Size(max = 32) String replyChannel,
     Boolean confirmable,
-    Boolean depositRequested
+    Boolean depositRequested,
+    @Size(max = 80) String roomId,
+    @Size(max = 80) String guideId,
+    @Size(max = 80) String vehicleId
+) {}
+
+record AdminCreateBookingRequest(
+    @NotBlank @Size(max = 120) String name,
+    @NotBlank @Email String email,
+    @Size(max = 40) String phone,
+    @NotBlank String interest,
+    @Size(max = 120) String selection,
+    @NotBlank String checkIn,
+    @NotBlank String checkOut,
+    @NotNull @Min(1) @Max(20) Integer guests,
+    @Size(max = 2000) String message,
+    @Size(max = 80) String roomId,
+    @Size(max = 80) String guideId,
+    @Size(max = 80) String vehicleId
+) {}
+
+record BookingAssignmentRequest(
+    @Size(max = 80) String roomId,
+    @Size(max = 80) String guideId,
+    @Size(max = 80) String vehicleId
 ) {}
 
 record DepositCheckoutRequest(
@@ -720,6 +830,24 @@ record AdminAnalyticsResponse(
     AdminAnalyticsInterestMix interestMix,
     List<AdminAnalyticsSelectionCount> topSelections,
     List<AdminAnalyticsDailyPoint> dailyVolume
+) {}
+
+/** Executive dashboard snapshot for admin overview. */
+record AdminOverviewResponse(
+    int guests,
+    int homestays,
+    int rooms,
+    int packages,
+    int tours,
+    int inquiriesOpen,
+    int inquiriesConfirmed,
+    int inquiriesAll,
+    int depositsPaidCount,
+    int depositsPaidUsd,
+    int guidesActive,
+    int vehiclesAvailable,
+    int ticketsOpen,
+    int expensesPendingUsd
 ) {}
 
 record AdminLoginRequest(String email, @NotBlank String password) {}
@@ -1157,6 +1285,7 @@ record StayRoom(
     /** active | inactive | maintenance */
     String status,
     String notes,
+    String imageUrl,
     String createdAt,
     String updatedAt
 ) {
@@ -1176,7 +1305,8 @@ record StayRoomRequest(
     @NotNull @Min(0) @Max(100000) Integer priceUsd,
     @NotNull @Min(0) @Max(500) Integer inventoryCount,
     @NotBlank String status,
-    @Size(max = 1000) String notes
+    @Size(max = 1000) String notes,
+    @Size(max = 500) String imageUrl
 ) {}
 
 /** Tour guide roster (admin ops). */

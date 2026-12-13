@@ -618,6 +618,23 @@ public class ApiController {
         return appService.adminAnalytics(from, to);
     }
 
+    @GetMapping("/admin/overview")
+    public AdminOverviewResponse adminOverview(
+        @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        appService.requireAdmin(authorization);
+        return appService.adminOverview();
+    }
+
+    @PostMapping("/admin/bookings")
+    public BookingInquiry createAdminBooking(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @Valid @RequestBody AdminCreateBookingRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.createAdminBooking(actor, request);
+    }
+
     @PatchMapping("/admin/bookings/{id}")
     public BookingInquiry updateBookingStatus(
         @RequestHeader(value = "Authorization", required = false) String authorization,
@@ -635,8 +652,21 @@ public class ApiController {
             request.hostItineraryNotes(),
             request.replyChannel(),
             request.confirmable(),
-            request.depositRequested()
+            request.depositRequested(),
+            request.roomId(),
+            request.guideId(),
+            request.vehicleId()
         );
+    }
+
+    @PatchMapping("/admin/bookings/{id}/assignment")
+    public BookingInquiry updateBookingAssignment(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody BookingAssignmentRequest request
+    ) {
+        AdminContext actor = requireMutation(authorization);
+        return appService.updateBookingAssignment(actor, id, request);
     }
 
     @PostMapping("/admin/bookings/{id}/guest-share")

@@ -437,6 +437,7 @@ public class AppService {
             request.inventoryCount(),
             normalizeEnum(request.status(), StayRoom.STATUSES, "status"),
             blankToNull(request.notes()),
+            blankToNull(request.imageUrl()),
             createdAt,
             updatedAt
         );
@@ -836,7 +837,7 @@ public class AppService {
             return new BookingInquiry(
                 id, "", "", null, request.interest(), null, request.checkIn(), request.checkOut(), request.guests(),
                 null, now, "new", now, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null
+                null, null, null, null, null, null, null, null, null, null, null, null
             );
         }
 
@@ -879,6 +880,9 @@ public class AppService {
             null,
             redemption == null ? null : redemption.id(),
             discountUsd,
+            null,
+            null,
+            null,
             null,
             null,
             null,
@@ -939,6 +943,131 @@ public class AppService {
         return auditEntries.stream().limit(cap).toList();
     }
 
+    public AdminOverviewResponse adminOverview() {
+        List<BookingInquiry> all = bookings();
+        int open = 0;
+        int confirmed = 0;
+        int depositsPaidCount = 0;
+        int depositsPaidUsd = 0;
+        for (BookingInquiry item : all) {
+            String status = item.statusOrNew();
+            if ("new".equals(status) || "replied".equals(status)) open += 1;
+            if ("confirmed".equals(status)) confirmed += 1;
+            if ("paid".equals(item.depositStatusOrNone())) {
+                depositsPaidCount += 1;
+                depositsPaidUsd += item.depositAmountUsd() == null ? 0 : item.depositAmountUsd();
+            }
+        }
+        int guidesActive = (int) listTourGuidesAdmin().stream().filter(g -> "active".equals(g.status())).count();
+        int vehiclesAvailable = (int) listTransportVehiclesAdmin().stream()
+            .filter(v -> "available".equals(v.status()))
+            .count();
+        int ticketsOpen = (int) listSupportTicketsAdmin(null).stream()
+            .filter(t -> "open".equals(t.status()) || "in_progress".equals(t.status()))
+            .count();
+        int expensesPendingUsd = (int) Math.round(
+            listFinanceExpensesAdmin().stream()
+                .filter(e -> "pending".equals(e.status()))
+                .mapToDouble(FinanceExpense::amountUsd)
+                .sum()
+        );
+        return new AdminOverviewResponse(
+            accountService.listGuests().size(),
+            allHomestays().size(),
+            listStayRoomsAdmin(null).size(),
+            packages().size(),
+            tours().size(),
+            open,
+            confirmed,
+            all.size(),
+            depositsPaidCount,
+            depositsPaidUsd,
+            guidesActive,
+            vehiclesAvailable,
+            ticketsOpen,
+            expensesPendingUsd
+        );
+    }
+
+    public synchronized BookingInquiry createAdminBooking(AdminContext actor, AdminCreateBookingRequest request) {
+        String now = Instant.now().toString();
+        String id = "bk_" + Instant.now().toEpochMilli() + "_"
+            + Integer.toHexString(ThreadLocalRandom.current().nextInt(0x1000, 0xffff));
+        String selection = blankToNull(request.selection());
+        BookingInquiry inquiry = new BookingInquiry(
+            id,
+            request.name().trim(),
+            request.email().trim().toLowerCase(Locale.ROOT),
+            blankToNull(request.phone()),
+            request.interest().trim(),
+            selection,
+            request.checkIn().trim(),
+            request.checkOut().trim(),
+            request.guests(),
+            blankToNull(request.message()),
+            now,
+            "new",
+            now,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            blankToNull(request.roomId()),
+            blankToNull(request.guideId()),
+            blankToNull(request.vehicleId())
+        );
+        bookings.add(0, inquiry);
+        if (databaseStore.isReady() && !databaseStore.saveBooking(inquiry)) {
+            bookings.removeIf(item -> item.id().equals(inquiry.id()));
+            throw new ApiException(503, "Could not save inquiry");
+        }
+        recordAudit(actor, "booking.create", "booking", inquiry.id(), inquiry.email());
+        return inquiry;
+    }
+
+    public synchronized BookingInquiry updateBookingAssignment(
+        AdminContext actor,
+        String id,
+        BookingAssignmentRequest request
+    ) {
+        BookingInquiry current = findBookingOrThrow(id);
+        BookingInquiry updated = current.withAssignments(
+            blankToNull(request.roomId()),
+            blankToNull(request.guideId()),
+            blankToNull(request.vehicleId())
+        );
+        bookings.replaceAll(item -> item.id().equals(id) ? updated : item);
+        if (databaseStore.isReady() && !databaseStore.updateBooking(updated)) {
+            throw new ApiException(503, "Could not update assignment");
+        }
+        recordAudit(actor, "booking.assign", "booking", id, null);
+        return updated;
+    }
+
+    private BookingInquiry findBookingOrThrow(String id) {
+        BookingInquiry current = databaseStore.isReady()
+            ? databaseStore.findBooking(id)
+            : bookings.stream().filter(item -> item.id().equals(id)).findFirst().orElse(null);
+        if (current == null) {
+            current = bookings.stream().filter(item -> item.id().equals(id)).findFirst().orElse(null);
+        }
+        if (current == null) throw new ApiException(404, "Booking not found");
+        return current;
+    }
+
     public synchronized BookingInquiry updateBookingStatus(
         AdminContext actor,
         String id,
@@ -946,21 +1075,16 @@ public class AppService {
         String hostItineraryNotes,
         String replyChannel,
         @Nullable Boolean confirmable,
-        @Nullable Boolean depositRequested
+        @Nullable Boolean depositRequested,
+        @Nullable String roomId,
+        @Nullable String guideId,
+        @Nullable String vehicleId
     ) {
         String next = status.trim().toLowerCase(Locale.ROOT);
         if (!BookingInquiry.STATUSES.contains(next)) {
             throw new ApiException(400, "Invalid status");
         }
-        BookingInquiry current = databaseStore.isReady()
-            ? databaseStore.findBooking(id)
-            : bookings.stream().filter(item -> item.id().equals(id)).findFirst().orElse(null);
-        if (current == null) {
-            current = bookings.stream().filter(item -> item.id().equals(id)).findFirst().orElse(null);
-        }
-        if (current == null) {
-            throw new ApiException(404, "Booking not found");
-        }
+        BookingInquiry current = findBookingOrThrow(id);
         if ("confirmed".equals(next) && !"confirmed".equals(current.statusOrNew())) {
             for (String staySlug : homestaySlugsForSelection(current.selection())) {
                 if (overlapsBooked(staySlug, current.checkIn(), current.checkOut())) {
@@ -991,6 +1115,13 @@ public class AppService {
         }
         if (depositRequested != null) {
             updated = updated.withDepositRequested(depositRequested);
+        }
+        if (roomId != null || guideId != null || vehicleId != null) {
+            updated = updated.withAssignments(
+                roomId != null ? blankToNull(roomId) : updated.roomId(),
+                guideId != null ? blankToNull(guideId) : updated.guideId(),
+                vehicleId != null ? blankToNull(vehicleId) : updated.vehicleId()
+            );
         }
         if ("confirmed".equals(next) && !"confirmed".equals(current.statusOrNew())) {
             accountService.awardForConfirmedBooking(updated);
@@ -2158,6 +2289,8 @@ public class AppService {
             request.capacity(),
             trimToNull(request.notes()),
             request.seatsBookedOverride(),
+            blankToNull(request.guideId()),
+            blankToNull(request.vehicleId()),
             Instant.now().toString()
         );
         tourDepartures.add(0, departure);
@@ -2185,6 +2318,8 @@ public class AppService {
             request.capacity(),
             trimToNull(request.notes()),
             request.seatsBookedOverride(),
+            blankToNull(request.guideId()),
+            blankToNull(request.vehicleId()),
             existing.createdAt()
         );
         tourDepartures.removeIf(item -> item.id().equals(id));
@@ -2258,8 +2393,26 @@ public class AppService {
             seatsLeft,
             departure.notes(),
             departure.seatsBookedOverride(),
-            departure.createdAt()
+            departure.guideId(),
+            departure.vehicleId(),
+            departure.createdAt(),
+            hasDepartureAssignmentConflict(departure)
         );
+    }
+
+    private boolean hasDepartureAssignmentConflict(TourDeparture departure) {
+        String guideId = departure.guideId();
+        String vehicleId = departure.vehicleId();
+        if ((guideId == null || guideId.isBlank()) && (vehicleId == null || vehicleId.isBlank())) {
+            return false;
+        }
+        return listTourDeparturesRaw(null, null).stream()
+            .filter(item -> !item.id().equals(departure.id()))
+            .filter(item -> departure.departureDate().equals(item.departureDate()))
+            .anyMatch(item ->
+                (guideId != null && !guideId.isBlank() && guideId.equals(item.guideId()))
+                    || (vehicleId != null && !vehicleId.isBlank() && vehicleId.equals(item.vehicleId()))
+            );
     }
 
     private int seatsFromInquiries(String tourSlug, String departureDate) {
