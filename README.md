@@ -2,6 +2,8 @@
 
 Spring Boot **4.2** API on **Java 21** (see `pom.xml`) for tours, homestays, booking inquiries, AI-style sample trip plans, and admin.
 
+Stay on Boot **4.2** (OSS support through Dec 2027) and Java **21** LTS. Keep a **modular monolith** (`tour` / `stay` / `booking` domains in one app) — do not split microservices yet.
+
 ## Run locally
 
 ```bash
@@ -32,6 +34,10 @@ Admin-only:
 
 - Tours and homestays stay as mock catalog data in code.
 - Bookings and trip plans are persisted to Postgres/Neon when `DATABASE_URL` is set.
+- Schema changes use **Flyway** (`src/main/resources/db/migration`) plus bootstrap `CREATE TABLE IF NOT EXISTS` for cold starts.
+- Confirmed stay date conflicts are blocked in `AppService` (synchronized writes) with DB indexes for overlap lookups.
+- Enable **automatic backups** on Neon/Render Postgres before taking real customers; give the JVM **512MB–1GB** on the web service (free tiers sleep → cold start).
+- Confirm Vietnam tour/homestay **licenses** with counsel before accepting paid guests.
 - `GEMINI_API_KEY` is kept in `.env` for future integration, but the current planner still returns catalog-based sample itineraries.
 
 

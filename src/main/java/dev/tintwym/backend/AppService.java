@@ -774,7 +774,7 @@ public class AppService {
         return createBooking(request, clientKey, authorization, null);
     }
 
-    public BookingInquiry createBooking(
+    public synchronized BookingInquiry createBooking(
         BookingRequest request,
         String clientKey,
         @Nullable String authorization,
