@@ -1,6 +1,6 @@
 # An Viet backend
 
-Spring Boot API for tours, homestays, booking inquiries, AI-style sample trip plans, and admin.
+Spring Boot **4.2** API on **Java 21** (see `pom.xml`) for tours, homestays, booking inquiries, AI-style sample trip plans, and admin.
 
 ## Run locally
 

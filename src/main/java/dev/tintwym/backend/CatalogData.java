@@ -364,7 +364,7 @@ final class CatalogData {
             ),
             new Homestay(
                 "hai-chau-courtyard-flat",
-                new LocalizedString("Hai Chau city flat", "ဟိုင်ချောင် မြို့လယ်တိုက်ခန်း"),
+                new LocalizedString("Hai Chau courtyard flat", "ဟိုင်ချောင် အတွင်းခြံ တိုက်ခန်း"),
                 daNang,
                 new LocalizedString("Hai Chau", "ဟိုင်ချောင်"),
                 new LocalizedString("City-center flat with warm interiors — walk to markets and river cafes.", "နွေးနွေး မြို့လယ်တိုက်ခန်း — ဈေးနဲ့ မြစ်ကမ်းကော်ဖီဆိုင် လမ်းလျှောက်ရောက်။"),
@@ -390,14 +390,14 @@ final class CatalogData {
             ),
             new Homestay(
                 "son-tra-garden-house",
-                new LocalizedString("Son Tra pool villa", "ဆွန်ထရာ ရေကူးကန်ဗီလာ"),
+                new LocalizedString("Son Tra garden house", "ဆွန်ထရာ ဥယျာဉ်အိမ်"),
                 daNang,
                 new LocalizedString("Son Tra", "ဆွန်ထရာ"),
-                new LocalizedString("Modern pool villa near the peninsula — quiet nights and easy Son Tra mornings.", "ကျွန်းဆွယ်အနီး ရေကူးကန်ဗီလာ — ညတိတ်၊ ဆွန်ထရာနံနက် လွယ်ကူ။"),
+                new LocalizedString("Garden house near the peninsula — quiet nights, private pool, easy Son Tra mornings.", "ကျွန်းဆွယ်အနီး ဥယျာဉ်အိမ် — ညတိတ်၊ ကိုယ်ပိုင်ရေကူးကန်၊ ဆွန်ထရာနံနက် လွယ်ကူ။"),
                 3, 78, 6, 3, 4, 2, "house",
                 16.1162, 108.2784,
                 "/images/stays/son-tra-1.jpg",
-                new LocalizedString("Modern pool villa near the Son Tra peninsula", "ဆွန်ထရာကျွန်းဆွယ်အနီး ခေတ်မီ ရေကူးကန်ဗီလာ"),
+                new LocalizedString("Garden house with pool near the Son Tra peninsula", "ဆွန်ထရာကျွန်းဆွယ်အနီး ရေကူးကန်ပါ ဥယျာဉ်အိမ်"),
                 List.of("/images/stays/son-tra-1.jpg", "/images/stays/son-tra-2.jpg", "/images/stays/son-tra-3.jpg"),
                 4.91, 27,
                 List.of(
@@ -562,7 +562,7 @@ final class CatalogData {
                 new LocalizedString("Son Tra Slow Days", "ဆွန်ထရာ ဖြည်းဖြည်းရက်"),
                 new LocalizedString("Da Nang peninsula", "ဒါနန်းကျွန်းဆွယ်"),
                 new LocalizedString(
-                    "Four slow days near Son Tra — beach sunsets, peninsula viewpoints, and a modern pool villa with family evenings.",
+                    "Four slow days near Son Tra — beach sunsets, peninsula viewpoints, and a garden house with pool for family evenings.",
                     "ဆွန်ထရာအနီး ဖြည်းဖြည်း လေးရက် — ကမ်းနေဝင်၊ ကျွန်းဆွယ်ရှုခင်း၊ မိသားစုညပါ ရေကူးကန်ဗီလာ။"
                 ),
                 new LocalizedString(
@@ -573,13 +573,13 @@ final class CatalogData {
                 4,
                 620,
                 "/images/stays/son-tra-1.jpg",
-                new LocalizedString("Modern pool villa near the Son Tra peninsula", "ဆွန်ထရာကျွန်းဆွယ်အနီး ခေတ်မီ ရေကူးကန်ဗီလာ"),
+                new LocalizedString("Garden house with pool near the Son Tra peninsula", "ဆွန်ထရာကျွန်းဆွယ်အနီး ရေကူးကန်ပါ ဥယျာဉ်အိမ်"),
                 List.of(
                     new PackageItem("tour", "son-tra-nature"),
                     new PackageItem("homestay", "son-tra-garden-house")
                 ),
                 List.of(
-                    new LocalizedString("Private pool villa — not a city hotel", "ကိုယ်ပိုင် ရေကူးကန်ဗီလာ — မြို့ဟိုတယ် မဟုတ်"),
+                    new LocalizedString("Private garden house with pool — not a city hotel", "ကိုယ်ပိုင် ဥယျာဉ်အိမ် + ရေကူးကန် — မြို့ဟိုတယ် မဟုတ်"),
                     new LocalizedString("Peninsula driving tips and quiet lanes mapped by host", "အိမ်ရှင်က ကားမောင်းအကြံနဲ့ လမ်းငြိမ် ပြောပြ"),
                     new LocalizedString("Optional add-on tours from Da Nang on request", "တောင်းရင် ဒါနန်းကနေ ထပ်ချိတ်ခရီး ရနိုင်")
                 ),

@@ -302,17 +302,17 @@ final class CatalogVi {
         map.put(
             "hai-chau-courtyard-flat",
             new HomestayVi(
-                "Căn hộ trung tâm Hải Châu",
+                "Căn sân Hải Châu",
                 "Đà Nẵng",
                 "Hải Châu",
-                "Căn sáng giữa trung tâm — đi bộ tới chợ và quán bên sông Hàn."));
+                "Căn có sân trong trung tâm — đi bộ tới chợ và quán bên sông Hàn."));
         map.put(
             "son-tra-garden-house",
             new HomestayVi(
-                "Villa hồ bơi Sơn Trà",
+                "Nhà vườn Sơn Trà",
                 "Đà Nẵng",
                 "Sơn Trà",
-                "Villa hiện đại gần bán đảo — đêm yên và sáng dễ lên Sơn Trà."));
+                "Nhà vườn hiện đại gần bán đảo — đêm yên và sáng dễ lên Sơn Trà."));
         map.put(
             "airport-transit-studio",
             new HomestayVi(
