@@ -34,9 +34,9 @@ Admin-only:
 
 - Tours and homestays stay as mock catalog data in code.
 - Bookings and trip plans are persisted to Postgres/Neon when `DATABASE_URL` is set.
-- Schema changes use **Flyway** (`src/main/resources/db/migration`) plus bootstrap `CREATE TABLE IF NOT EXISTS` for cold starts.
+- Schema is bootstrapped in `DatabaseStore` (`CREATE TABLE IF NOT EXISTS` / indexes) against **Neon** via `DATABASE_URL` on **Render**.
 - Confirmed stay date conflicts are blocked in `AppService` (synchronized writes) with DB indexes for overlap lookups.
-- Enable **automatic backups** on Neon/Render Postgres before taking real customers; give the JVM **512MB–1GB** on the web service (free tiers sleep → cold start).
+- Enable **automatic backups** on Neon before taking real customers; give the Render JVM **512MB–1GB** (free tiers sleep → cold start).
 - Confirm Vietnam tour/homestay **licenses** with counsel before accepting paid guests.
 - `GEMINI_API_KEY` is kept in `.env` for future integration, but the current planner still returns catalog-based sample itineraries.
 
@@ -57,7 +57,7 @@ Set these environment variables in Render:
 - `GEMINI_API_KEY` (optional)
 - `GEMINI_MODEL` (optional)
 - `TRUST_PROXY` (optional; set `true` behind Render so rate limits use `X-Forwarded-For`)
-- `DATABASE_URL`
+- `DATABASE_URL` (required for persisted bookings — Neon/Postgres; without it `/api/health` shows `"database": false`)
 - Optional alerts: `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`, and/or `RESEND_API_KEY` + `NOTIFY_EMAIL_FROM` + `NOTIFY_EMAIL_TO`
 
 

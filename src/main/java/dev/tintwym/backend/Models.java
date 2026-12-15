@@ -795,7 +795,9 @@ record HealthResponse(
     int bookings,
     int tripPlans,
     boolean aiConfigured,
-    boolean database
+    boolean database,
+    /** True when DATABASE_URL is set (even if init/connect failed). */
+    boolean databaseConfigured
 ) {}
 
 record AdminAnalyticsSelectionCount(String key, int count) {}

@@ -11,7 +11,6 @@ import java.sql.Statement;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
-import org.flywaydb.core.Flyway;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -57,18 +56,6 @@ public class DatabaseStore {
 
     public boolean isReady() {
         return ready;
-    }
-
-    /** Versioned SQL under classpath:db/migration (baseline existing Neon DBs). */
-    private void runFlywayMigrations() {
-        if (!isEnabled()) return;
-        Flyway.configure()
-            .dataSource(jdbcUrl, username, password)
-            .locations("classpath:db/migration")
-            .baselineOnMigrate(true)
-            .baselineVersion("0")
-            .load()
-            .migrate();
     }
 
     public void initialize() {
@@ -376,8 +363,24 @@ public class DatabaseStore {
                       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                     )
                     """);
-                // Versioned migrations after bootstrap tables exist (baseline empty DBs).
-                runFlywayMigrations();
+                // Overlap lookup indexes (Neon via DATABASE_URL; CREATE IF NOT EXISTS).
+                statement.executeUpdate("""
+                    CREATE INDEX IF NOT EXISTS idx_bookings_confirmed_selection_dates
+                    ON bookings (
+                      (payload->>'selection'),
+                      ((NULLIF(payload->>'checkIn', ''))::date),
+                      ((NULLIF(payload->>'checkOut', ''))::date)
+                    )
+                    WHERE (payload->>'status') = 'confirmed'
+                    """);
+                statement.executeUpdate("""
+                    CREATE INDEX IF NOT EXISTS idx_calendar_blocks_slug_range
+                    ON calendar_blocks (
+                      slug,
+                      ((NULLIF(payload->>'start', ''))::date),
+                      ((NULLIF(payload->>'end', ''))::date)
+                    )
+                    """);
                 ready = true;
                 return;
             } catch (Exception exception) {

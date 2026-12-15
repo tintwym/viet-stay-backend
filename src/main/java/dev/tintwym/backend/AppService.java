@@ -84,7 +84,8 @@ public class AppService {
             databaseStore.isReady() ? databaseStore.countBookings() : bookings.size(),
             databaseStore.isReady() ? databaseStore.countTripPlans() : tripPlans.size(),
             hasAiKey(),
-            databaseStore.isReady()
+            databaseStore.isReady(),
+            databaseStore.isEnabled()
         );
     }
 
