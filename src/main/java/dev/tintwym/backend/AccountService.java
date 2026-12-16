@@ -107,6 +107,82 @@ public class AccountService {
         return new GuestAuthResponse(true, createGuestSession(user.id()), toProfile(user));
     }
 
+    /** Always succeeds outwardly so callers cannot probe which emails are registered. */
+    public void requestPasswordReset(String rawEmail) {
+        String email = rawEmail == null ? "" : rawEmail.trim().toLowerCase(Locale.ROOT);
+        if (email.isBlank()) return;
+        GuestUserRecord user = findUserByEmail(email);
+        if (user == null) return;
+        String token = "pr_" + randomHex(24);
+        Instant expires = Instant.now().plus(2, ChronoUnit.HOURS);
+        emailVerifyTokens.put(token, new EmailVerifyEntry(user.id(), expires));
+        if (databaseStore.isReady()) {
+            databaseStore.saveEmailVerifyToken(token, user.id(), expires.toString());
+        }
+        String link = guestSiteUrl() + "/reset-password?token=" + token;
+        try {
+            inquiryNotifier.sendGuestMail(
+                user.email(),
+                "Reset your password — An Việt",
+                """
+                    Hi %s,
+
+                    Reset your An Việt password with this link:
+
+                    %s
+
+                    This link expires in 2 hours. If you did not ask for a reset, you can ignore this email.
+
+                    — An Việt team
+                    """.formatted(user.name(), link)
+            );
+        } catch (ApiException exception) {
+            // Keep response opaque; ops must configure RESEND for delivery.
+            System.err.println("[auth] password reset email skipped: " + exception.getMessage());
+        }
+    }
+
+    public void resetPassword(String rawToken, String newPassword) {
+        if (rawToken == null || rawToken.isBlank()) {
+            throw new ApiException(400, "Invalid or expired token");
+        }
+        if (newPassword == null || newPassword.length() < 8) {
+            throw new ApiException(400, "Password must be at least 8 characters");
+        }
+        String token = rawToken.trim();
+        if (!token.startsWith("pr_")) {
+            throw new ApiException(400, "Invalid or expired token");
+        }
+        String userId = resolveEmailVerifyUserId(token);
+        if (userId == null) {
+            throw new ApiException(400, "Invalid or expired token");
+        }
+        GuestUserRecord user = findUserById(userId);
+        if (user == null) {
+            throw new ApiException(404, "User not found");
+        }
+        String salt = randomHex(16);
+        GuestUserRecord updated = new GuestUserRecord(
+            user.id(),
+            user.name(),
+            user.email(),
+            user.phone(),
+            hashPassword(newPassword, salt),
+            salt,
+            user.emailVerified(),
+            user.createdAt()
+        );
+        replaceUser(updated);
+        revokeGuestSessionsForUser(user.id());
+    }
+
+    private void revokeGuestSessionsForUser(String userId) {
+        sessions.entrySet().removeIf(entry -> userId.equals(entry.getValue().subjectId()));
+        if (databaseStore.isReady()) {
+            databaseStore.deleteSessionsForUser(userId);
+        }
+    }
+
     public void logout(String authorization, @Nullable String cookieToken) {
         String token = resolvePresentedToken(authorization, cookieToken);
         if (token.isBlank()) return;

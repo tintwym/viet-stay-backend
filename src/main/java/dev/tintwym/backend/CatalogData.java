@@ -13,7 +13,7 @@ final class CatalogData {
                 new LocalizedString("Ha Long & Sapa loop", "ဟာလောင်နဲ့ ဆာပါ လှည့်ခရီး"),
                 new LocalizedString("Northern Vietnam", "မြောက်ပိုင်း ဗီယက်နမ်"),
                 new LocalizedString(
-                    "Bay kayaking, overnight junk boat, then mountain villages and terrace walks.",
+                    "Bay kayaking, Overnight junk boat, Then mountain villages and terrace walks.",
                     "ပင်လယ်ကွေ့ ကယပ်စီး၊ လှေကြီးပေါ် တစ်ညအိပ်၊ ပြီးမှ တောင်ရွာနဲ့ လယ်ကွင်း လမ်းလျှောက်။"
                 ),
                 5,
@@ -61,7 +61,7 @@ final class CatalogData {
                 new LocalizedString("Hoi An & Hue heritage", "ဟွိုင်အန်နဲ့ ဟွေ အမွေအနှစ်ခရီး"),
                 new LocalizedString("Central coast", "အလယ်ပိုင်း ကမ်းရိုးတန်း"),
                 new LocalizedString(
-                    "Lantern old town, tailor fittings, imperial citadel, and lagoon cycling.",
+                    "Lantern old town, Tailor fittings, Imperial citadel, and lagoon cycling.",
                     "မီးပုံးမြို့ဟောင်း၊ အထည်ချုပ်၊ နန်းတော်၊ ရေအိုင်ဘေး စက်ဘီးစီး။"
                 ),
                 4,
@@ -102,7 +102,7 @@ final class CatalogData {
                 new LocalizedString("Mekong delta slow days", "မဲခေါင် — ဖြည်းဖြည်းခရီး"),
                 new LocalizedString("Mekong Delta", "မဲခေါင်မြစ်ဝ"),
                 new LocalizedString(
-                    "Floating markets at dawn, orchard boats, and a riverside homestay night.",
+                    "Floating markets at dawn, Orchard boats, and a riverside homestay night.",
                     "မိုးသောက် ရေပေါ်ဈေး၊ သစ်သီးခြံလှေ၊ မြစ်ကမ်းအိမ် တစ်ည။"
                 ),
                 3,
@@ -168,7 +168,7 @@ final class CatalogData {
                 new LocalizedString("Marble Mountains & Non Nuoc", "ကျောက်တောင်နဲ့ နွန်နွော့"),
                 new LocalizedString("Da Nang", "ဒါနန်း"),
                 new LocalizedString(
-                    "Cave pagodas, summit views, and the stone-carving lanes of Non Nuoc beach village.",
+                    "Cave pagodas, Summit views, and the stone-carving lanes of Non Nuoc beach village.",
                     "ဂူဘုရား၊ တောင်ထိပ်ရှုခင်း၊ နွန်နွော့ကျောက်ထုရွာလမ်း။"
                 ),
                 1,
@@ -224,7 +224,7 @@ final class CatalogData {
                 new LocalizedString("Hai Van Pass & Lang Co", "ဟိုက်ဗန်လမ်းနဲ့ လန်းကို"),
                 new LocalizedString("Central coast", "အလယ်ပိုင်း ကမ်းရိုးတန်း"),
                 new LocalizedString(
-                    "Ocean-hugging pass drive, fort ruins, and a lagoon lunch at Lang Co beach.",
+                    "Ocean-hugging pass drive, Fort ruins, and a lagoon lunch at Lang Co beach.",
                     "ပင်လယ်ကမ်းကြားလမ်း မောင်း၊ ခံတပ်ဟောင်း၊ လန်းကိုကမ်းမှာ နေ့လည်စာ။"
                 ),
                 1,
@@ -252,7 +252,7 @@ final class CatalogData {
                 new LocalizedString("My Son sanctuary day", "မီဆွန် ဘုရားဟောင်း တစ်နေ့"),
                 new LocalizedString("Da Nang · Hoi An corridor", "ဒါနန်း · ဟွိုင်အန် လမ်းကြောင်း"),
                 new LocalizedString(
-                    "Cham tower ruins in morning mist, river valley drive from Da Nang or Hoi An.",
+                    "Cham tower ruins in morning mist, River valley drive from Da Nang or Hoi An.",
                     "နံနက်မိုးခိုးထဲ ချမ်းဘုရားဟောင်း၊ ဒါနန်း/ဟွိုင်အန်ကနေ ချိုင်ဝှမ်းလမ်း။"
                 ),
                 1,
@@ -280,7 +280,7 @@ final class CatalogData {
                 new LocalizedString("Cham Islands boat day", "ချမ်းကျွန်း လှေတစ်နေ့"),
                 new LocalizedString("Da Nang · Hoi An", "ဒါနန်း · ဟွိုင်အန်"),
                 new LocalizedString(
-                    "Speedboat to Cu Lao Cham, snorkel stops, and a seafood lunch on the island.",
+                    "Speedboat to Cu Lao Cham, Snorkel stops, and a seafood lunch on the island.",
                     "ကူလောင်ချမ်သို့ အမြန်လှေ၊ ရေငုပ်ကြည့်၊ ကျွန်းပေါ် ပင်လယ်စာနေ့လည်စာ။"
                 ),
                 1,
@@ -308,7 +308,7 @@ final class CatalogData {
                 new LocalizedString("Da Nang food & markets", "ဒါနန်း အစားနဲ့ ဈေး"),
                 new LocalizedString("Da Nang", "ဒါနန်း"),
                 new LocalizedString(
-                    "Han River evening bites, market tastings, and noodle alleys with a local foodie guide.",
+                    "Han River evening bites, Market tastings, and noodle alleys with a local foodie guide.",
                     "ဟန်မြစ်ညနေ စားကြည့်၊ ဈေးစမ်း၊ ဒေသခံလမ်းညွှန်နဲ့ ခေါက်ဆွဲလမ်း။"
                 ),
                 1,

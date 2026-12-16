@@ -870,6 +870,15 @@ record GuestLoginRequest(
     @NotBlank String password
 ) {}
 
+record GuestForgotPasswordRequest(
+    @NotBlank @Email String email
+) {}
+
+record GuestResetPasswordRequest(
+    @NotBlank String token,
+    @NotBlank @Size(min = 8, max = 128) String password
+) {}
+
 record GuestAuthResponse(boolean ok, String token, GuestProfile user) {}
 
 record GuestProfile(

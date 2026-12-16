@@ -896,6 +896,18 @@ public class DatabaseStore {
         }
     }
 
+    public void deleteSessionsForUser(String userId) {
+        if (!ready || userId == null || userId.isBlank()) return;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "DELETE FROM sessions WHERE user_id = ?"
+        )) {
+            statement.setString(1, userId);
+            statement.executeUpdate();
+        } catch (Exception exception) {
+            System.err.println("[db] sessions delete-by-user failed: " + exception.getMessage());
+        }
+    }
+
     public boolean saveLedger(PointLedgerEntry entry) {
         if (!ready) return false;
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(

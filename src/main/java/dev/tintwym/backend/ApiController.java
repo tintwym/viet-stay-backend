@@ -319,6 +319,26 @@ public class ApiController {
         return appService.accounts().confirmEmailVerification(token);
     }
 
+    @PostMapping("/auth/forgot-password")
+    public Map<String, Boolean> forgotPassword(
+        @Valid @RequestBody GuestForgotPasswordRequest request,
+        HttpServletRequest http
+    ) {
+        appService.checkLoginRate(clientKey(http));
+        appService.accounts().requestPasswordReset(request.email());
+        return Map.of("ok", true);
+    }
+
+    @PostMapping("/auth/reset-password")
+    public Map<String, Boolean> resetPassword(
+        @Valid @RequestBody GuestResetPasswordRequest request,
+        HttpServletRequest http
+    ) {
+        appService.checkLoginRate(clientKey(http));
+        appService.accounts().resetPassword(request.token(), request.password());
+        return Map.of("ok", true);
+    }
+
     @GetMapping("/me/ledger")
     public List<PointLedgerEntry> myLedger(
         @RequestHeader(value = "Authorization", required = false) String authorization,
