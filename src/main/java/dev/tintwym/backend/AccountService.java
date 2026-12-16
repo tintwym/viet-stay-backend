@@ -146,8 +146,12 @@ public class AccountService {
         if (rawToken == null || rawToken.isBlank()) {
             throw new ApiException(400, "Invalid or expired token");
         }
-        if (newPassword == null || newPassword.length() < 8) {
-            throw new ApiException(400, "Password must be at least 8 characters");
+        if (newPassword == null
+            || !newPassword.matches("^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9\\s]).{8,128}$")) {
+            throw new ApiException(
+                400,
+                "Password must include upper, lower, number, and symbol (8+ characters)"
+            );
         }
         String token = rawToken.trim();
         if (!token.startsWith("pr_")) {

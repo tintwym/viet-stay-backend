@@ -10,6 +10,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 
@@ -861,7 +862,13 @@ record AdminContext(String adminId, String role, String email) {}
 record GuestRegisterRequest(
     @NotBlank @Size(max = 120) String name,
     @NotBlank @Email String email,
-    @NotBlank @Size(min = 8, max = 128) String password,
+    @NotBlank
+    @Size(min = 8, max = 128)
+    @Pattern(
+        regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9\\s]).{8,128}$",
+        message = "Password must include upper, lower, number, and symbol"
+    )
+    String password,
     @Size(max = 40) String phone
 ) {}
 
@@ -876,7 +883,13 @@ record GuestForgotPasswordRequest(
 
 record GuestResetPasswordRequest(
     @NotBlank String token,
-    @NotBlank @Size(min = 8, max = 128) String password
+    @NotBlank
+    @Size(min = 8, max = 128)
+    @Pattern(
+        regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9\\s]).{8,128}$",
+        message = "Password must include upper, lower, number, and symbol"
+    )
+    String password
 ) {}
 
 record GuestAuthResponse(boolean ok, String token, GuestProfile user) {}
