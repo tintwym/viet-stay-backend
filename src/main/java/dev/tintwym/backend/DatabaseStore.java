@@ -100,6 +100,21 @@ public class DatabaseStore {
                       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                     )
                     """);
+                // Dedicated hash columns (never store plaintext passwords).
+                statement.executeUpdate("""
+                    ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT
+                    """);
+                statement.executeUpdate("""
+                    ALTER TABLE users ADD COLUMN IF NOT EXISTS salt TEXT
+                    """);
+                statement.executeUpdate("""
+                    UPDATE users
+                    SET
+                      password_hash = COALESCE(NULLIF(password_hash, ''), payload->>'passwordHash'),
+                      salt = COALESCE(NULLIF(salt, ''), payload->>'salt')
+                    WHERE password_hash IS NULL OR salt IS NULL
+                       OR password_hash = '' OR salt = ''
+                    """);
                 statement.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS sessions (
                       token TEXT PRIMARY KEY,
@@ -702,14 +717,24 @@ public class DatabaseStore {
     public boolean saveUser(GuestUserRecord user) {
         if (!ready) return false;
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
-            "INSERT INTO users (id, payload, email, created_at) VALUES (?, CAST(? AS jsonb), ?, ?::timestamptz) ON CONFLICT (id) DO UPDATE SET payload = CAST(? AS jsonb), email = EXCLUDED.email"
+            """
+                INSERT INTO users (id, payload, email, created_at, password_hash, salt)
+                VALUES (?, CAST(? AS jsonb), ?, ?::timestamptz, ?, ?)
+                ON CONFLICT (id) DO UPDATE SET
+                  payload = CAST(? AS jsonb),
+                  email = EXCLUDED.email,
+                  password_hash = EXCLUDED.password_hash,
+                  salt = EXCLUDED.salt
+                """
         )) {
             String json = objectMapper.writeValueAsString(user);
             statement.setString(1, user.id());
             statement.setString(2, json);
             statement.setString(3, user.email().toLowerCase());
             statement.setString(4, user.createdAt());
-            statement.setString(5, json);
+            statement.setString(5, user.passwordHash());
+            statement.setString(6, user.salt());
+            statement.setString(7, json);
             statement.executeUpdate();
             return true;
         } catch (Exception exception) {
@@ -718,14 +743,35 @@ public class DatabaseStore {
         }
     }
 
+    private GuestUserRecord readUserRow(ResultSet resultSet) throws Exception {
+        GuestUserRecord fromPayload = objectMapper.readValue(resultSet.getString("payload"), GuestUserRecord.class);
+        String columnHash = resultSet.getString("password_hash");
+        String columnSalt = resultSet.getString("salt");
+        boolean useHash = columnHash != null && !columnHash.isBlank();
+        boolean useSalt = columnSalt != null && !columnSalt.isBlank();
+        if (!useHash && !useSalt) {
+            return fromPayload;
+        }
+        return new GuestUserRecord(
+            fromPayload.id(),
+            fromPayload.name(),
+            fromPayload.email(),
+            fromPayload.phone(),
+            useHash ? columnHash : fromPayload.passwordHash(),
+            useSalt ? columnSalt : fromPayload.salt(),
+            fromPayload.emailVerified(),
+            fromPayload.createdAt()
+        );
+    }
+
     public GuestUserRecord findUserByEmail(String email) {
         if (!ready) return null;
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
-            "SELECT payload::text FROM users WHERE email = ?"
+            "SELECT payload::text AS payload, password_hash, salt FROM users WHERE email = ?"
         )) {
             statement.setString(1, email.toLowerCase());
             try (ResultSet resultSet = statement.executeQuery()) {
-                return resultSet.next() ? objectMapper.readValue(resultSet.getString(1), GuestUserRecord.class) : null;
+                return resultSet.next() ? readUserRow(resultSet) : null;
             }
         } catch (Exception exception) {
             System.err.println("[db] find user email failed: " + exception.getMessage());
@@ -736,11 +782,11 @@ public class DatabaseStore {
     public GuestUserRecord findUserById(String id) {
         if (!ready) return null;
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
-            "SELECT payload::text FROM users WHERE id = ?"
+            "SELECT payload::text AS payload, password_hash, salt FROM users WHERE id = ?"
         )) {
             statement.setString(1, id);
             try (ResultSet resultSet = statement.executeQuery()) {
-                return resultSet.next() ? objectMapper.readValue(resultSet.getString(1), GuestUserRecord.class) : null;
+                return resultSet.next() ? readUserRow(resultSet) : null;
             }
         } catch (Exception exception) {
             System.err.println("[db] find user id failed: " + exception.getMessage());
@@ -751,11 +797,11 @@ public class DatabaseStore {
     public List<GuestUserRecord> listUsers() {
         if (!ready) return List.of();
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
-            "SELECT payload::text FROM users ORDER BY created_at DESC LIMIT 500"
+            "SELECT payload::text AS payload, password_hash, salt FROM users ORDER BY created_at DESC LIMIT 500"
         ); ResultSet resultSet = statement.executeQuery()) {
             List<GuestUserRecord> items = new java.util.ArrayList<>();
             while (resultSet.next()) {
-                items.add(objectMapper.readValue(resultSet.getString(1), GuestUserRecord.class));
+                items.add(readUserRow(resultSet));
             }
             return items;
         } catch (Exception exception) {
@@ -767,14 +813,14 @@ public class DatabaseStore {
     public List<GuestUserRecord> listUsersBetween(String fromInclusiveIso, String toExclusiveIso) {
         if (!ready) return List.of();
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
-            "SELECT payload::text FROM users WHERE created_at >= ?::timestamptz AND created_at < ?::timestamptz ORDER BY created_at ASC"
+            "SELECT payload::text AS payload, password_hash, salt FROM users WHERE created_at >= ?::timestamptz AND created_at < ?::timestamptz ORDER BY created_at ASC"
         )) {
             statement.setString(1, fromInclusiveIso);
             statement.setString(2, toExclusiveIso);
             try (ResultSet resultSet = statement.executeQuery()) {
                 List<GuestUserRecord> items = new java.util.ArrayList<>();
                 while (resultSet.next()) {
-                    items.add(objectMapper.readValue(resultSet.getString(1), GuestUserRecord.class));
+                    items.add(readUserRow(resultSet));
                 }
                 return items;
             }

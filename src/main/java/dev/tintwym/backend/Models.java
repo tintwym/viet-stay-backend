@@ -908,7 +908,11 @@ record LoyaltyStatus(
     Integer nextTierAt
 ) {}
 
-/** Internal persisted guest user (password hash never returned to clients). */
+/**
+ * Internal persisted guest user.
+ * DB columns {@code password_hash} + {@code salt} store PBKDF2 hashes (never plaintext);
+ * the same fields remain in JSON {@code payload} for compatibility. Never returned on GuestProfile.
+ */
 record GuestUserRecord(
     String id,
     String name,
