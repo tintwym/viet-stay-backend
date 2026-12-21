@@ -378,13 +378,15 @@ public class DatabaseStore {
                       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                     )
                     """);
-                // Overlap lookup indexes (Neon via DATABASE_URL; CREATE IF NOT EXISTS).
+                // Overlap lookup indexes. ISO yyyy-MM-dd text is immutable; ::date / to_date are not.
+                statement.executeUpdate("DROP INDEX IF EXISTS idx_bookings_confirmed_selection_dates");
+                statement.executeUpdate("DROP INDEX IF EXISTS idx_calendar_blocks_slug_range");
                 statement.executeUpdate("""
                     CREATE INDEX IF NOT EXISTS idx_bookings_confirmed_selection_dates
                     ON bookings (
                       (payload->>'selection'),
-                      ((NULLIF(payload->>'checkIn', ''))::date),
-                      ((NULLIF(payload->>'checkOut', ''))::date)
+                      (NULLIF(payload->>'checkIn', '')),
+                      (NULLIF(payload->>'checkOut', ''))
                     )
                     WHERE (payload->>'status') = 'confirmed'
                     """);
@@ -392,8 +394,8 @@ public class DatabaseStore {
                     CREATE INDEX IF NOT EXISTS idx_calendar_blocks_slug_range
                     ON calendar_blocks (
                       slug,
-                      ((NULLIF(payload->>'start', ''))::date),
-                      ((NULLIF(payload->>'end', ''))::date)
+                      (NULLIF(payload->>'start', '')),
+                      (NULLIF(payload->>'end', ''))
                     )
                     """);
                 ready = true;

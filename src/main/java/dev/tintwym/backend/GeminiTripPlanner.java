@@ -53,6 +53,8 @@ public class GeminiTripPlanner {
                 - Use only slugs from the catalog.
                 - Keep day count close to trip nights, between 2 and 6.
                 - Write all localized fields in English and Burmese.
+                - Day titles must NOT include "Day 1", "Day 2", or "ngày N" — the UI already shows the day number.
+                - Evening blocks should name a real local dish or restaurant style (e.g. cao lầu, mi Quang, bay seafood) — do not repeat the same generic "Dinner & settle" text every day.
                 - Do not include setup notes, API keys, sample/fallback wording, or developer disclaimers.
                 - Return raw JSON only.
                 """;

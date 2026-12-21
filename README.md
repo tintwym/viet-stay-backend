@@ -32,8 +32,8 @@ Admin-only:
 
 ## Notes
 
-- Tours and homestays stay as mock catalog data in code.
-- Bookings and trip plans are persisted to Postgres/Neon when `DATABASE_URL` is set.
+- Tours, homestays, and packages ship as seed catalog in `CatalogData` and can be overridden/persisted in Postgres/Neon (`catalog_*` tables) when `DATABASE_URL` is set.
+- Bookings, sessions, reviews, and trip plans are persisted to Postgres/Neon when `DATABASE_URL` is set.
 - Schema is bootstrapped in `DatabaseStore` (`CREATE TABLE IF NOT EXISTS` / indexes) against **Neon** via `DATABASE_URL` on **Render**.
 - Confirmed stay date conflicts are blocked in `AppService` (synchronized writes) with DB indexes for overlap lookups.
 - Enable **automatic backups** on Neon before taking real customers; give the Render JVM **512MB–1GB** (free tiers sleep → cold start).

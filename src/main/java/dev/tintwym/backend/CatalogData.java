@@ -10,7 +10,7 @@ final class CatalogData {
         return CatalogVi.applyTours(List.of(
             new Tour(
                 "ha-long-sapa-loop",
-                new LocalizedString("Ha Long & Sapa loop", "ဟာလောင်နဲ့ ဆာပါ လှည့်ခရီး"),
+                new LocalizedString("Ha Long & Sapa Loop", "ဟာလောင်နဲ့ ဆာပါ လှည့်ခရီး"),
                 new LocalizedString("Northern Vietnam", "မြောက်ပိုင်း ဗီယက်နမ်"),
                 new LocalizedString(
                     "Bay kayaking, Overnight junk boat, Then mountain villages and terrace walks.",
@@ -58,8 +58,8 @@ final class CatalogData {
             ),
             new Tour(
                 "hoi-an-hue-heritage",
-                new LocalizedString("Hoi An & Hue heritage", "ဟွိုင်အန်နဲ့ ဟွေ အမွေအနှစ်ခရီး"),
-                new LocalizedString("Central coast", "အလယ်ပိုင်း ကမ်းရိုးတန်း"),
+                new LocalizedString("Hoi An & Hue Heritage", "ဟွိုင်အန်နဲ့ ဟွေ အမွေအနှစ်ခရီး"),
+                new LocalizedString("Central Coast", "အလယ်ပိုင်း ကမ်းရိုးတန်း"),
                 new LocalizedString(
                     "Lantern old town, Tailor fittings, Imperial citadel, and lagoon cycling.",
                     "မီးပုံးမြို့ဟောင်း၊ အထည်ချုပ်၊ နန်းတော်၊ ရေအိုင်ဘေး စက်ဘီးစီး။"
@@ -99,7 +99,7 @@ final class CatalogData {
             ),
             new Tour(
                 "mekong-delta-slow",
-                new LocalizedString("Mekong delta slow days", "မဲခေါင် — ဖြည်းဖြည်းခရီး"),
+                new LocalizedString("Mekong Delta Slow Days", "မဲခေါင် — ဖြည်းဖြည်းခရီး"),
                 new LocalizedString("Mekong Delta", "မဲခေါင်မြစ်ဝ"),
                 new LocalizedString(
                     "Floating markets at dawn, Orchard boats, and a riverside homestay night.",
@@ -137,7 +137,7 @@ final class CatalogData {
             ),
             new Tour(
                 "ba-na-hills-day",
-                new LocalizedString("Ba Na Hills day trip", "ဘာနာဟေးလ် တစ်နေ့ခရီး"),
+                new LocalizedString("Ba Na Hills Day Trip", "ဘာနာဟေးလ် တစ်နေ့ခရီး"),
                 new LocalizedString("Da Nang", "ဒါနန်း"),
                 new LocalizedString(
                     "Cable car ascent, French village stroll, and Golden Bridge viewpoints from your Da Nang base.",
@@ -193,7 +193,7 @@ final class CatalogData {
             ),
             new Tour(
                 "son-tra-nature",
-                new LocalizedString("Son Tra nature & viewpoints", "ဆွန်ထရာ သဘာဝနဲ့ ရှုခင်း"),
+                new LocalizedString("Son Tra Nature & Viewpoints", "ဆွန်ထရာ သဘာဝနဲ့ ရှုခင်း"),
                 new LocalizedString("Da Nang peninsula", "ဒါနန်းကျွန်းဆွယ်"),
                 new LocalizedString(
                     "Forest roads, Lady Buddha lookout, and quiet bays on the Son Tra peninsula.",
@@ -249,7 +249,7 @@ final class CatalogData {
             ),
             new Tour(
                 "my-son-sanctuary",
-                new LocalizedString("My Son sanctuary day", "မီဆွန် ဘုရားဟောင်း တစ်နေ့"),
+                new LocalizedString("My Son Sanctuary Day", "မီဆွန် ဘုရားဟောင်း တစ်နေ့"),
                 new LocalizedString("Da Nang · Hoi An corridor", "ဒါနန်း · ဟွိုင်အန် လမ်းကြောင်း"),
                 new LocalizedString(
                     "Cham tower ruins in morning mist, River valley drive from Da Nang or Hoi An.",
@@ -277,7 +277,7 @@ final class CatalogData {
             ),
             new Tour(
                 "cham-island-boat",
-                new LocalizedString("Cham Islands boat day", "ချမ်းကျွန်း လှေတစ်နေ့"),
+                new LocalizedString("Cham Islands Boat Day", "ချမ်းကျွန်း လှေတစ်နေ့"),
                 new LocalizedString("Da Nang · Hoi An", "ဒါနန်း · ဟွိုင်အန်"),
                 new LocalizedString(
                     "Speedboat to Cu Lao Cham, Snorkel stops, and a seafood lunch on the island.",
@@ -305,7 +305,7 @@ final class CatalogData {
             ),
             new Tour(
                 "da-nang-food-walk",
-                new LocalizedString("Da Nang food & markets", "ဒါနန်း အစားနဲ့ ဈေး"),
+                new LocalizedString("Da Nang Food & Markets", "ဒါနန်း အစားနဲ့ ဈေး"),
                 new LocalizedString("Da Nang", "ဒါနန်း"),
                 new LocalizedString(
                     "Han River evening bites, Market tastings, and noodle alleys with a local foodie guide.",
@@ -338,7 +338,7 @@ final class CatalogData {
         return CatalogVi.applyHomestays(List.of(
             new Homestay(
                 "my-khe-beach-loft",
-                new LocalizedString("My Khe beach loft", "မီခေ ကမ်းခြေလော့ဖ်"),
+                new LocalizedString("My Khe Beach Loft", "မီခေ ကမ်းခြေလော့ဖ်"),
                 daNang,
                 new LocalizedString("My Khe", "မီခေ"),
                 new LocalizedString("Bright loft two minutes from the sand — sunrise walks and cafe mornings.", "သဲကမ်းနဲ့ မိနစ်နှစ်မိနစ်ပဲ — နေထွက်လမ်းလျှောက်၊ ကော်ဖီနံနက်။"),
@@ -364,7 +364,7 @@ final class CatalogData {
             ),
             new Homestay(
                 "hai-chau-courtyard-flat",
-                new LocalizedString("Hai Chau courtyard flat", "ဟိုင်ချောင် အတွင်းခြံ တိုက်ခန်း"),
+                new LocalizedString("Hai Chau Courtyard Flat", "ဟိုင်ချောင် အတွင်းခြံ တိုက်ခန်း"),
                 daNang,
                 new LocalizedString("Hai Chau", "ဟိုင်ချောင်"),
                 new LocalizedString("City-center flat with warm interiors — walk to markets and river cafes.", "နွေးနွေး မြို့လယ်တိုက်ခန်း — ဈေးနဲ့ မြစ်ကမ်းကော်ဖီဆိုင် လမ်းလျှောက်ရောက်။"),
@@ -390,7 +390,7 @@ final class CatalogData {
             ),
             new Homestay(
                 "son-tra-garden-house",
-                new LocalizedString("Son Tra garden house", "ဆွန်ထရာ ဥယျာဉ်အိမ်"),
+                new LocalizedString("Son Tra Garden House", "ဆွန်ထရာ ဥယျာဉ်အိမ်"),
                 daNang,
                 new LocalizedString("Son Tra", "ဆွန်ထရာ"),
                 new LocalizedString("Garden house near the peninsula — quiet nights, private pool, easy Son Tra mornings.", "ကျွန်းဆွယ်အနီး ဥယျာဉ်အိမ် — ညတိတ်၊ ကိုယ်ပိုင်ရေကူးကန်၊ ဆွန်ထရာနံနက် လွယ်ကူ။"),
@@ -416,7 +416,7 @@ final class CatalogData {
             ),
             new Homestay(
                 "han-river-balcony-apt",
-                new LocalizedString("Near Han River apt", "ဟန်မြစ်အနီး တိုက်ခန်း"),
+                new LocalizedString("Near Han River Apt", "ဟန်မြစ်အနီး တိုက်ခန်း"),
                 daNang,
                 new LocalizedString("Hai Chau", "ဟိုင်ချောင်"),
                 new LocalizedString("Walk to Dragon Bridge nights and the Han promenade from a bright Hai Chau apartment.", "ဟိုင်ချောင်တိုက်ခန်းကနေ နဂါးတံတားညနဲ့ ဟန်မြစ်လမ်း လမ်းလျှောက်ရောက်။"),
@@ -443,7 +443,7 @@ final class CatalogData {
             ),
             new Homestay(
                 "my-an-family-villa",
-                new LocalizedString("My An family villa", "မီအန် မိသားစုဗီလာ"),
+                new LocalizedString("My An Family Villa", "မီအန် မိသားစုဗီလာ"),
                 daNang,
                 new LocalizedString("My An", "မီအန်"),
                 new LocalizedString("Spacious villa for families — pool days and short walk to My An Beach.", "မိသားစုအတွက် ကျယ်တဲ့ဗီလာ — ရေကူးကန်နဲ့ မီအန်ကမ်း လမ်းတို။"),
@@ -470,7 +470,7 @@ final class CatalogData {
             ),
             new Homestay(
                 "non-nuoc-stone-studio",
-                new LocalizedString("Non Nuoc stone studio", "နွန်နွော့ ကျောက်တောင် စတူဒီယို"),
+                new LocalizedString("Non Nuoc Stone Studio", "နွန်နွော့ ကျောက်တောင် စတူဒီယို"),
                 daNang,
                 new LocalizedString("Ngu Hanh Son", "ငူဟန်ဆွန်"),
                 new LocalizedString("Calm studio near Marble Mountains — day trips to Hoi An made easy.", "ကျောက်တောင်အနီး အေးဆေးစတူဒီယို — ဟွိုင်အန် တစ်နေ့ခရီး လွယ်ကူ။"),

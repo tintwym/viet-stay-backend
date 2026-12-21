@@ -1,6 +1,5 @@
 package dev.tintwym.backend;
 
-import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -47,10 +46,12 @@ class StayReviewModerationIntegrationTest {
         String adminToken = adminLogin();
         String slug = "my-khe-beach-loft";
 
+        // Catalog samples fill the guest list until a published moderated review exists.
         mockMvc.perform(get("/api/homestays/{slug}/reviews", slug))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$", empty()));
+            .andExpect(jsonPath("$[0].source").value("sample"));
 
+        // Listing aggregates still count only moderated published reviews.
         mockMvc.perform(get("/api/homestays/{slug}", slug))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.reviewCount").value(0))
@@ -77,7 +78,7 @@ class StayReviewModerationIntegrationTest {
 
         mockMvc.perform(get("/api/homestays/{slug}/reviews", slug))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$", empty()));
+            .andExpect(jsonPath("$[0].source").value("sample"));
 
         mockMvc.perform(
                 patch("/api/admin/stay-reviews/{id}/published", reviewId)

@@ -1166,7 +1166,13 @@ public class AppService {
         if (getHomestay(slug) == null) {
             throw new ApiException(404, "Homestay not found");
         }
-        return moderatedReviews(slug);
+        List<Review> moderated = moderatedReviews(slug);
+        if (!moderated.isEmpty()) {
+            return moderated;
+        }
+        // No published host-moderated rows yet — fall back to catalog samples
+        // (frontend labels these as examples, not verified stays).
+        return CatalogData.reviews().getOrDefault(slug, List.of());
     }
 
     public Homestay publicHomestay(String slug) {
@@ -1593,35 +1599,22 @@ public class AppService {
         }
 
         List<TripPlanDay> days = new ArrayList<>();
+        List<TourDay> tourDays = primaryTour.itinerary();
         for (int i = 0; i < daysWanted; i++) {
             int dayNumber = i + 1;
-            boolean useTour = dayNumber == 1 || dayNumber == daysWanted;
-            LocalizedString title = useTour
-                ? new LocalizedString(primaryTour.title().en() + " - day " + dayNumber, primaryTour.title().my() + " - နေ့ " + dayNumber)
-                : new LocalizedString(primaryStay.title().en() + " rest day", primaryStay.title().my() + " အနားယူနေ့");
-            List<ItineraryBlock> blocks = List.of(
-                new ItineraryBlock(
-                    "morning",
-                    new LocalizedString(useTour ? "Guided morning start" : "Homestay breakfast", useTour ? "လမ်းညွှန်နံနက်" : "နေအိမ်နံနက်စာ"),
-                    new LocalizedString(
-                        useTour ? firstTourDetail(primaryTour, true) : "Slow morning with the host family.",
-                        useTour ? firstTourDetail(primaryTour, false) : "အိမ်ရှင်မိသားစုနှင့် ဖြည်းဖြည်းနံနက်။"
-                    )
-                ),
-                new ItineraryBlock(
-                    "afternoon",
-                    new LocalizedString(useTour ? "Main activity" : "Local walk / rest", useTour ? "အဓိက လှုပ်ရှားမှု" : "ဒေသလမ်းလျှောက် / အနားယူ"),
-                    useTour ? primaryTour.summary() : primaryStay.summary()
-                ),
-                new ItineraryBlock(
-                    "evening",
-                    new LocalizedString("Dinner & settle", "ညစာနှင့် တည်းခို"),
-                    new LocalizedString(
-                        "For " + request.guests() + " guest(s). Pace kept easy for your interests: " + String.join(", ", request.interests()) + ".",
-                        "ဧည့်သည် " + request.guests() + " ဦးအတွက်။ စိတ်ဝင်စားမှု: " + String.join(", ", request.interests()) + "။"
-                    )
-                )
-            );
+            boolean extraStayDay = i >= tourDays.size();
+            boolean useTour = !extraStayDay;
+            LocalizedString title;
+            List<ItineraryBlock> blocks;
+            LocalizedString dinner = dinnerTip(primaryTour, primaryStay, dayNumber);
+            if (useTour) {
+                TourDay matched = tourDays.get(i);
+                title = matched.title();
+                blocks = fallbackTourBlocks(matched, dinner);
+            } else {
+                title = stayFallbackTitle(primaryStay, i - tourDays.size(), dayNumber == daysWanted);
+                blocks = stayFallbackBlocks(primaryStay, i - tourDays.size(), dayNumber == daysWanted, dinner);
+            }
             days.add(new TripPlanDay(dayNumber, title, blocks, useTour ? primaryTour.slug() : null, primaryStay.slug()));
         }
 
@@ -2934,12 +2927,188 @@ public class AppService {
         }
     }
 
-    private String firstTourDetail(Tour tour, boolean english) {
-        if (tour.itinerary().isEmpty() || tour.itinerary().get(0).blocks().isEmpty()) {
-            return english ? "Start with the main sights of the route." : "လမ်းကြောင်း၏ အဓိကနေရာများမှ စတင်ပါ။";
+    private List<ItineraryBlock> fallbackTourBlocks(TourDay day, LocalizedString dinner) {
+        ItineraryBlock morning = blockForPart(day, "morning");
+        ItineraryBlock afternoon = blockForPart(day, "afternoon");
+        ItineraryBlock evening = blockForPart(day, "evening");
+        List<ItineraryBlock> blocks = new ArrayList<>();
+        blocks.add(morning != null ? morning : new ItineraryBlock(
+            "morning",
+            new LocalizedString("Morning on the route", "လမ်းကြောင်းနံနက်"),
+            day.title()
+        ));
+        blocks.add(afternoon != null ? afternoon : new ItineraryBlock(
+            "afternoon",
+            new LocalizedString("Main activity", "အဓိက လှုပ်ရှားမှု"),
+            day.title()
+        ));
+        if (evening != null) {
+            blocks.add(evening);
+        } else {
+            blocks.add(new ItineraryBlock(
+                "evening",
+                new LocalizedString("Dinner", "ညစာ"),
+                dinner
+            ));
         }
-        LocalizedString detail = tour.itinerary().get(0).blocks().get(0).detail();
-        return english ? detail.en() : detail.my();
+        return blocks;
+    }
+
+    private ItineraryBlock blockForPart(TourDay day, String part) {
+        return day.blocks().stream()
+            .filter(block -> part.equals(block.part()))
+            .findFirst()
+            .orElse(null);
+    }
+
+    private LocalizedString stayFallbackTitle(Homestay stay, int stayDayIndex, boolean lastDay) {
+        if (lastDay) {
+            return new LocalizedString(
+                stay.title().en() + " farewell morning",
+                stay.title().my() + " နှုတ်ဆက်နံနက်"
+            );
+        }
+        if (stayDayIndex == 0) {
+            return new LocalizedString(
+                stay.title().en() + " check-in",
+                stay.title().my() + " check-in"
+            );
+        }
+        return new LocalizedString(
+            stay.title().en() + " neighborhood day",
+            stay.title().my() + " ရပ်ကွက်နေ့"
+        );
+    }
+
+    private List<ItineraryBlock> stayFallbackBlocks(
+        Homestay stay,
+        int stayDayIndex,
+        boolean lastDay,
+        LocalizedString dinner
+    ) {
+        LocalizedString morningTitle;
+        LocalizedString morningDetail;
+        LocalizedString afternoonTitle;
+        LocalizedString afternoonDetail;
+        if (lastDay) {
+            morningTitle = new LocalizedString("Slow breakfast", "ဖြည်းဖြည်းနံနက်စာ");
+            morningDetail = new LocalizedString(
+                "Pack calmly and confirm your airport or onward transfer with the host.",
+                "အေးဆေးထုပ်ပိုးပြီး လေဆိပ် သို့မဟုတ် ဆက်သွားမယ့်ယာဉ်ကို အိမ်ရှင်နဲ့ အတည်ပြုပါ။"
+            );
+            afternoonTitle = new LocalizedString("Checkout", "ထွက်ခွာချိန်");
+            afternoonDetail = stay.summary();
+        } else if (stayDayIndex == 0) {
+            morningTitle = new LocalizedString("Arrive and settle", "ရောက်ရှိပြီး အနားယူ");
+            morningDetail = new LocalizedString(
+                "Host welcome, room orientation, and a short rest after the journey.",
+                "အိမ်ရှင်နှုတ်ဆက်၊ အခန်းမိတ်ဆက်၊ ခရီးပြီး အနားယူ။"
+            );
+            afternoonTitle = new LocalizedString("Neighborhood walk", "ရပ်ကွက်လမ်းလျှောက်");
+            afternoonDetail = stay.summary();
+        } else {
+            morningTitle = new LocalizedString("Market morning", "ဈေးနံနက်");
+            morningDetail = new LocalizedString(
+                "Walk to a nearby market or cafe instead of repeating yesterday’s route.",
+                "မနေ့ကလမ်းကြောင်း ထပ်မသွားဘဲ အနီးဈေး သို့မဟုတ် ကော်ဖီဆိုင်သို့ လမ်းလျှောက်ပါ။"
+            );
+            afternoonTitle = new LocalizedString("Free local hours", "ဒေသခံ အားလပ်ချိန်");
+            afternoonDetail = stay.summary();
+        }
+        return List.of(
+            new ItineraryBlock("morning", morningTitle, morningDetail),
+            new ItineraryBlock("afternoon", afternoonTitle, afternoonDetail),
+            new ItineraryBlock("evening", new LocalizedString("Dinner", "ညစာ"), dinner)
+        );
+    }
+
+    private LocalizedString dinnerTip(Tour tour, Homestay stay, int dayNumber) {
+        String key = (tour.slug() + " " + stay.slug() + " " + tour.region().en()).toLowerCase(Locale.ROOT);
+        String en;
+        String my;
+        String[] tipsEn;
+        String[] tipsMy;
+        if (key.contains("hoi-an") || key.contains("hue") || key.contains("heritage")) {
+            tipsEn = new String[] {
+                "Try cao lầu or white rose dumplings near the Japanese Bridge, then a quiet riverfront walk.",
+                "Ask the host for a Tra Que herb-garden table, or banh mi from a side-street stall.",
+                "Hue-style bun bo or a citadel-area cafe dinner before an early night.",
+                "Share a Hoi An seafood hotpot away from the busiest lantern streets.",
+                "Look for mi Quang and a lime soda at a Hai Chau neighborhood stall.",
+                "Book a small riverfront grill and skip the set-menu tourist boats.",
+                "Ask for com ga Hoi An and a quieter cafe after the old-town crowds thin."
+            };
+            tipsMy = new String[] {
+                "ဂျပန်တံတားအနီး ကောင်လော် သို့မဟုတ် အဖြူရောင် ဒမ်းပလင်း — ပြီးရင် မြစ်ကမ်း လမ်းလျှောက်။",
+                "ထရာကွေ့ ဟင်းသီးဥယျာဉ်စားပွဲ သို့မဟုတ် လမ်းဘေး ဘန်းမီကို အိမ်ရှင်မေးပါ။",
+                "ဟွေ ဘွန်ဘို သို့မဟုတ် နန်းတော်အနီး ကော်ဖီ/ညစာ — စောစောအနားယူ။",
+                "မီးပုံးလမ်းမကြီးက ခွာပြီး ဟွိုင်အန် ပင်လယ်စာဟော့ပေါ့ မျှစားပါ။",
+                "ဟိုင်ချောင် ရပ်ကွက်ဆိုင်မှာ မီကွမ်နဲ့ သံပုရာဆိုဒါ စားပါ။",
+                "မြစ်ကမ်း အသားကင်ဆိုင် သေးသေးကို ရွေးပြီး ခရီးသွားလှေ set menu ရှောင်ပါ။",
+                "လူနည်းချိန်မှာ ဟွိုင်အန် ကြက်သားထမင်းနဲ့ အေးဆေးကော်ဖီဆိုင် မေးပါ။"
+            };
+        } else if (key.contains("mekong")) {
+            tipsEn = new String[] {
+                "Riverside fruit plate or elephant-ear fish at a homestay table — keep dinner early.",
+                "Try banh xeo and coconut candy from a canal-side kitchen.",
+                "Ask for grilled snakehead with rice paper and a lime dip.",
+                "Share a hotpot of local greens and river fish with the host family.",
+                "Pick a floating-market breakfast of hu tieu and iced coffee.",
+                "Look for pomelo salad and a quiet riverside dessert stall.",
+                "Keep the last night simple: grilled fish, herbs, and early rest."
+            };
+            tipsMy = new String[] {
+                "မြစ်ကမ်း သစ်သီးပန်းကန် သို့မဟုတ် နေအိမ် စားပွဲက ဆင်နားငါး — ညစာ စောစော။",
+                "တူးမြောင်းဘေး မီးဖိုချောင်က ဘန်းရှဲနဲ့ အုန်းချို စမ်းပါ။",
+                "ငါးရံ့ကင်၊ ထမင်းချပ်၊ သံပုရာဆော့စ် မေးပါ။",
+                "အိမ်ရှင်မိသားစုနဲ့ ဒေသဟင်းသီးနဲ့ မြစ်ငါး ဟော့ပေါ့ မျှစားပါ။",
+                "ရေပေါ်ဈေးနံနက်မှာ ဟူးတယောနဲ့ ရေခဲကော်ဖီ စားပါ။",
+                "ကျွဲကောသီးသုပ်နဲ့ မြစ်ကမ်း အချိုဆိုင် ရှာပါ။",
+                "နောက်ဆုံးည ရိုးရိုးထားပါ — ငါးကင်၊ ဟင်းသီး၊ စောစောအနားယူ။"
+            };
+        } else if (key.contains("ha-long") || key.contains("sapa")) {
+            tipsEn = new String[] {
+                "Bay seafood on the junk deck, away from the pier snack stalls.",
+                "Look for grilled squid and a quiet beer after the kayak session.",
+                "In Sapa, try mountain herbs, smoked pork, and a family homestay table.",
+                "Ask for thang co only if you want it — otherwise choose grilled meats and greens.",
+                "Share a hotpot in Sapa town before the mountain night turns cold.",
+                "Pick a roadside cafe lunch on the drive back toward the coast.",
+                "Finish with My Khe grilled seafood once you reach Da Nang."
+            };
+            tipsMy = new String[] {
+                "ဆိပ်ကမ်းမုန့်ဆိုင်က ခွာပြီး လှေပေါ် ပင်လယ်စာ စားပါ။",
+                "ကယပ်ပြီးရင် ပြည်ကြီးကင်နဲ့ အေးဆေးဘီယာ ရှာပါ။",
+                "ဆာပါမှာ တောင်ပေါ်ဟင်းသီး၊ ဝက်အရိုက်၊ နေအိမ်စားပွဲ စမ်းပါ။",
+                "သန်းကို မလိုချင်ရင် အသားကင်နဲ့ ဟင်းသီး ရွေးပါ။",
+                "တောင်ညအေးမလာခင် ဆာပါမြို့မှာ ဟော့ပေါ့ မျှစားပါ။",
+                "ကမ်းဘက် ပြန်လမ်းမှာ လမ်းဘေးကော်ဖီဆိုင် နေ့လည်စာ စားပါ။",
+                "ဒါနန်းရောက်ရင် မီခေ ပင်လယ်စာကင်နဲ့ ပိတ်ပါ။"
+            };
+        } else {
+            tipsEn = new String[] {
+                "My Khe grilled seafood or mi Quang near Hai Chau — grab early.",
+                "Try banh mi and a salt coffee on a quieter An Thuong side street.",
+                "Look for bun cha ca and a Han River evening walk after dinner.",
+                "Ask the host for a Son Tra seafood spot away from the night market.",
+                "Share banh xeo and fresh rolls at a local family kitchen.",
+                "Pick mi Quang ga and a coconut coffee before an early night.",
+                "Keep the last dinner close to the stay: grilled fish and herbs."
+            };
+            tipsMy = new String[] {
+                "မီခေ ပင်လယ်စာကင် သို့မဟုတ် ဟိုင်ချောင် မီကွမ် — စောစောသွားပါ။",
+                "အန်ထွောင် လမ်းငယ်မှာ ဘန်းမီနဲ့ ဆားကော်ဖီ စမ်းပါ။",
+                "ညစာပြီး ဘွန်းချက်ကာနဲ့ ဟန်မြစ် လမ်းလျှောက်ပါ။",
+                "ညဈေးက ခွာပြီး ဆွန်ထရာ ပင်လယ်စာဆိုင်ကို အိမ်ရှင်မေးပါ။",
+                "ဒေသမိသားစုမီးဖိုချောင်မှာ ဘန်းရှဲနဲ့ လိပ်စား မျှစားပါ။",
+                "စောစောအိပ်ခင် မီကွမ်ကြက်နဲ့ အုန်းကော်ဖီ ရွေးပါ။",
+                "နောက်ဆုံးညစာကို နေစရာနားမှာ ထားပါ — ငါးကင်နဲ့ ဟင်းသီး။"
+            };
+        }
+        int idx = Math.floorMod(dayNumber - 1, tipsEn.length);
+        en = tipsEn[idx];
+        my = tipsMy[idx];
+        return new LocalizedString(en, my);
     }
 
     private String trimToNull(String value) {
