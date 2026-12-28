@@ -99,7 +99,7 @@ class GuestBookingReviewIntegrationTest {
                         {
                           "name": "Review Guest",
                           "email": "%s",
-                          "password": "secret-pass-12"
+                          "password": "Secret-pass-12!"
                         }
                         """.formatted(email)))
             .andExpect(status().isOk())

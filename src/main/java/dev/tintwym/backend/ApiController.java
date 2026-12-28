@@ -22,10 +22,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class ApiController {
     private final AppService appService;
     private final MemberService memberService;
+    private final MmqrService mmqrService;
+    private final StripeIntentService stripeIntentService;
 
-    public ApiController(AppService appService, MemberService memberService) {
+    public ApiController(
+        AppService appService,
+        MemberService memberService,
+        MmqrService mmqrService,
+        StripeIntentService stripeIntentService
+    ) {
         this.appService = appService;
         this.memberService = memberService;
+        this.mmqrService = mmqrService;
+        this.stripeIntentService = stripeIntentService;
     }
 
     @GetMapping("/health")
@@ -176,9 +185,74 @@ public class ApiController {
     @PostMapping("/share/quote/{token}/deposit-checkout")
     public DepositCheckoutResponse shareQuoteDepositCheckout(
         @PathVariable String token,
-        @RequestBody(required = false) DepositCheckoutRequest body
+        @RequestBody(required = false) DepositCheckoutRequest body,
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
     ) {
-        return appService.startDepositCheckoutForShareToken(token, body);
+        GuestUserRecord viewer = null;
+        try {
+            viewer = requireGuest(http, authorization);
+        } catch (ApiException ignored) {
+            // Anonymous quote viewers pay without saved cards.
+        }
+        return stripeIntentService.startCheckout(token, body, viewer, clientKey(http));
+    }
+
+    @PostMapping("/share/quote/{token}/deposit-intent")
+    public DepositIntentResponse shareQuoteDepositIntent(
+        @PathVariable String token,
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http
+    ) {
+        String viewer = null;
+        try {
+            viewer = requireGuest(http, authorization).id();
+        } catch (ApiException ignored) {
+            // Anonymous quote viewers pay without saved cards.
+        }
+        return stripeIntentService.start(token, viewer, clientKey(http));
+    }
+
+    @PostMapping("/share/quote/{token}/deposit-sync")
+    public PublicGuestQuote shareQuoteDepositSync(@PathVariable String token, HttpServletRequest http) {
+        return stripeIntentService.sync(token, clientKey(http));
+    }
+
+    @GetMapping("/share/quote/{token}/deposit-status")
+    public Map<String, String> shareQuoteDepositStatus(@PathVariable String token, HttpServletRequest http) {
+        return Map.of("status", stripeIntentService.checkoutStatus(token, clientKey(http)));
+    }
+
+    @PostMapping("/me/bookings/{id}/deposit-link")
+    public ShareLinkResponse myBookingDepositLink(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        HttpServletRequest http,
+        @PathVariable String id
+    ) {
+        GuestUserRecord user = requireGuest(http, authorization);
+        return stripeIntentService.depositLink(user.id(), id);
+    }
+
+    @GetMapping("/admin/stripe/status")
+    public StripeAdminStatus adminStripeStatus(
+        @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        appService.requireAdmin(authorization);
+        return stripeIntentService.adminStatus();
+    }
+
+    @GetMapping("/share/quote/{token}/mmqr")
+    public MmqrGuestView shareQuoteMmqr(@PathVariable String token) {
+        return mmqrService.guestView(token);
+    }
+
+    @PostMapping("/share/quote/{token}/mmqr/proof")
+    public MmqrGuestView shareQuoteMmqrProof(
+        @PathVariable String token,
+        @Valid @RequestBody MmqrProofRequest body,
+        HttpServletRequest http
+    ) {
+        return mmqrService.submitProof(token, clientKey(http), body);
     }
 
     @PostMapping("/webhooks/stripe")
@@ -186,7 +260,7 @@ public class ApiController {
         @RequestBody String payload,
         @RequestHeader(value = "Stripe-Signature", required = false) String signature
     ) {
-        appService.handleStripeWebhook(payload, signature);
+        stripeIntentService.handleWebhook(payload, signature);
         return Map.of("ok", true);
     }
 
@@ -270,7 +344,7 @@ public class ApiController {
         @RequestBody(required = false) DepositCheckoutRequest body
     ) {
         GuestUserRecord user = requireGuest(http, authorization);
-        return appService.startDepositCheckoutForUser(user.id(), id, body);
+        return stripeIntentService.startCheckoutForUser(user, id, body);
     }
 
     @PostMapping("/me/bookings/{id}/review")
@@ -665,7 +739,9 @@ public class ApiController {
         if ("viewer".equals(actor.role())) {
             throw new ApiException(403, "Read-only admin role");
         }
-        return appService.updateBookingStatus(
+        boolean wasRequested = Boolean.TRUE.equals(request.depositRequested())
+            && appService.bookingById(id).isDepositRequested();
+        BookingInquiry updated = appService.updateBookingStatus(
             actor,
             id,
             request.status(),
@@ -677,6 +753,65 @@ public class ApiController {
             request.guideId(),
             request.vehicleId()
         );
+        if (Boolean.TRUE.equals(request.depositRequested()) && !wasRequested) {
+            try {
+                return mmqrService.onDepositRequested(updated);
+            } catch (ApiException exception) {
+                System.err.println("[mmqr] could not prepare deposit: " + exception.getMessage());
+            }
+        }
+        return updated;
+    }
+
+    @GetMapping("/admin/mmqr/settings")
+    public MmqrSettings adminMmqrSettings(
+        @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        appService.requireAdmin(authorization);
+        return mmqrService.settings();
+    }
+
+    @PutMapping("/admin/mmqr/settings")
+    public MmqrSettings updateAdminMmqrSettings(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @Valid @RequestBody MmqrSettings body
+    ) {
+        return mmqrService.updateSettings(requireMutation(authorization), body);
+    }
+
+    @GetMapping("/admin/mmqr/payments")
+    public List<MmqrPayment> adminMmqrPayments(
+        @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        appService.requireAdmin(authorization);
+        return mmqrService.listPayments();
+    }
+
+    @GetMapping("/admin/bookings/{id}/mmqr")
+    public MmqrAdminView adminBookingMmqr(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id
+    ) {
+        appService.requireAdmin(authorization);
+        return mmqrService.adminView(id);
+    }
+
+    @PutMapping("/admin/bookings/{id}/mmqr")
+    public MmqrAdminView setAdminBookingMmqr(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody MmqrAmountRequest body
+    ) {
+        return mmqrService.setAmount(requireMutation(authorization), id, body.amountMmk());
+    }
+
+    @PostMapping("/admin/bookings/{id}/mmqr/review")
+    public MmqrAdminView reviewAdminBookingMmqr(
+        @RequestHeader(value = "Authorization", required = false) String authorization,
+        @PathVariable String id,
+        @Valid @RequestBody MmqrReviewRequest body
+    ) {
+        return mmqrService.review(requireMutation(authorization), id, body);
     }
 
     @PatchMapping("/admin/bookings/{id}/assignment")
@@ -750,6 +885,7 @@ public class ApiController {
     ) {
         appService.requireAdminMutation(authorization);
         appService.deleteBooking(id);
+        mmqrService.deleteForBooking(id);
         return Map.of("ok", true);
     }
 

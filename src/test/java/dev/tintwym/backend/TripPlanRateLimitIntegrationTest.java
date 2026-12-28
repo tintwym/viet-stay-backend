@@ -78,7 +78,7 @@ class TripPlanRateLimitIntegrationTest {
                         {
                           "name": "Rate Limit Guest",
                           "email": "%s",
-                          "password": "password-long-enough"
+                          "password": "Password-long-1!"
                         }
                         """.formatted(email)))
             .andExpect(status().isOk())

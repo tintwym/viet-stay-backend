@@ -10,7 +10,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 
@@ -51,6 +53,9 @@ public class GeminiTripPlanner {
                 }
                 Rules:
                 - Use only slugs from the catalog.
+                - budgetUsd is the total budget for the whole group.
+                - If startRegion is north, central, or south, begin the trip in Hanoi, Da Nang, or Ho Chi Minh City respectively and keep the route realistic for that region. Leave suggestedHomestaySlug empty on days spent outside that stay's city.
+                - Respect pace: relaxed means one main activity a day with free time, balanced means two, packed means a full schedule.
                 - Keep day count close to trip nights, between 2 and 6.
                 - Write all localized fields in English and Burmese.
                 - Day titles must NOT include "Day 1", "Day 2", or "ngày N" — the UI already shows the day number.
@@ -114,10 +119,15 @@ public class GeminiTripPlanner {
             }
 
             GeminiPlanPayload payload = objectMapper.readValue(content, GeminiPlanPayload.class);
+            LocalizedString summary = complete(payload.summary());
+            List<TripPlanDay> days = completeDays(payload.days());
+            if (summary.en().isBlank() || days.isEmpty()) {
+                throw new IllegalStateException("Gemini returned an incomplete plan");
+            }
             return new TripPlanResponse(
                 "plan_gemini_" + Instant.now().toEpochMilli(),
-                payload.summary(),
-                payload.days(),
+                summary,
+                days,
                 Math.max(0, payload.estimatedUsd()),
                 new LocalizedString("", ""),
                 "gemini",
@@ -134,6 +144,37 @@ public class GeminiTripPlanner {
             System.err.println("[gemini] planner failed, using sample fallback: " + exception.getMessage());
             return null;
         }
+    }
+
+    private static List<TripPlanDay> completeDays(List<TripPlanDay> days) {
+        List<TripPlanDay> out = new ArrayList<>();
+        if (days == null) return out;
+        for (TripPlanDay day : days) {
+            if (day == null || day.blocks() == null) continue;
+            List<ItineraryBlock> blocks = new ArrayList<>();
+            for (ItineraryBlock block : day.blocks()) {
+                if (block == null) continue;
+                String part = block.part() == null ? "" : block.part().trim().toLowerCase(Locale.ROOT);
+                if (!List.of("morning", "afternoon", "evening").contains(part)) {
+                    part = List.of("morning", "afternoon", "evening").get(Math.min(blocks.size(), 2));
+                }
+                LocalizedString title = complete(block.title());
+                if (title.en().isBlank()) continue;
+                blocks.add(new ItineraryBlock(part, title, complete(block.detail())));
+            }
+            LocalizedString title = complete(day.title());
+            if (blocks.isEmpty() || title.en().isBlank()) continue;
+            out.add(new TripPlanDay(out.size() + 1, title, blocks, day.suggestedTourSlug(), day.suggestedHomestaySlug()));
+        }
+        return out;
+    }
+
+    private static LocalizedString complete(LocalizedString value) {
+        if (value == null) return new LocalizedString("", "");
+        String en = value.en() == null ? "" : value.en();
+        String my = value.my() == null || value.my().isBlank() ? en : value.my();
+        if (en.isBlank()) en = my;
+        return new LocalizedString(en, my, value.vi());
     }
 
     private static boolean isTransient(int status) {

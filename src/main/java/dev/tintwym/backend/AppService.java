@@ -767,6 +767,27 @@ public class AppService {
         return packages().stream().filter(item -> item.slug().equals(slug)).findFirst().orElse(null);
     }
 
+    private static final Map<String, String> CONTACT_METHODS = Map.of(
+        "email", "Email",
+        "whatsapp", "WhatsApp",
+        "zalo", "Zalo",
+        "phone", "Phone call"
+    );
+
+    /** Keeps guest preferences in the inquiry notes so ops sees them everywhere. */
+    private @Nullable String inquiryMessage(BookingRequest request, @Nullable String contactMethod) {
+        List<String> prefs = new ArrayList<>();
+        if (Boolean.TRUE.equals(request.flexibleDates())) prefs.add("Flexible dates: yes");
+        // Email is the default channel, so only call it out when a phone number is also given.
+        if (contactMethod != null && (!"email".equals(contactMethod) || trimToNull(request.phone()) != null)) {
+            prefs.add("Preferred contact: " + CONTACT_METHODS.get(contactMethod));
+        }
+        String notes = trimToNull(request.message());
+        if (prefs.isEmpty()) return notes;
+        String header = String.join("\n", prefs);
+        return notes == null ? header : header + "\n\n" + notes;
+    }
+
     public BookingInquiry createBooking(
         BookingRequest request,
         String clientKey,
@@ -784,6 +805,16 @@ public class AppService {
         validateDateRange(request.checkIn(), request.checkOut());
         if (!List.of("tour", "homestay", "both", "package").contains(request.interest())) {
             throw new ApiException(400, "Invalid booking interest");
+        }
+        String contactMethod = trimToNull(request.contactMethod());
+        if (contactMethod != null) {
+            contactMethod = contactMethod.toLowerCase(Locale.ROOT);
+            if (!CONTACT_METHODS.containsKey(contactMethod)) {
+                throw new ApiException(400, "Invalid contact method");
+            }
+            if (!"email".equals(contactMethod) && trimToNull(request.phone()) == null) {
+                throw new ApiException(400, "Phone is required for this contact method");
+            }
         }
         rateLimiter.check("booking:" + clientKey, 5, 10 * 60_000L);
 
@@ -873,7 +904,7 @@ public class AppService {
             request.checkIn(),
             request.checkOut(),
             request.guests(),
-            trimToNull(request.message()),
+            inquiryMessage(request, contactMethod),
             now,
             "new",
             now,
@@ -1598,6 +1629,26 @@ public class AppService {
             primaryStay = Objects.requireNonNull(getHomestay("han-river-balcony-apt"));
         }
 
+        String region = request.startRegion() == null ? "any" : request.startRegion().trim().toLowerCase(Locale.ROOT);
+        String pace = request.pace() == null ? "balanced" : request.pace().trim().toLowerCase(Locale.ROOT);
+        boolean outsideDaNang = false;
+        switch (region) {
+            case "north" -> {
+                primaryTour = Objects.requireNonNull(getTour("ha-long-sapa-loop"));
+                outsideDaNang = true;
+            }
+            case "south" -> {
+                primaryTour = Objects.requireNonNull(getTour("mekong-delta-slow"));
+                outsideDaNang = true;
+            }
+            case "central" -> {
+                if ("ha-long-sapa-loop".equals(primaryTour.slug()) || "mekong-delta-slow".equals(primaryTour.slug())) {
+                    primaryTour = Objects.requireNonNull(getTour(interests.contains("nature") ? "son-tra-nature" : "hoi-an-hue-heritage"));
+                }
+            }
+            default -> {}
+        }
+
         List<TripPlanDay> days = new ArrayList<>();
         List<TourDay> tourDays = primaryTour.itinerary();
         for (int i = 0; i < daysWanted; i++) {
@@ -1611,21 +1662,58 @@ public class AppService {
                 TourDay matched = tourDays.get(i);
                 title = matched.title();
                 blocks = fallbackTourBlocks(matched, dinner);
+            } else if (outsideDaNang) {
+                boolean north = "north".equals(region);
+                if (dayNumber == daysWanted || i - tourDays.size() > 0) {
+                    title = dayNumber == daysWanted
+                        ? new LocalizedString("Farewell morning", "နှုတ်ဆက်နံနက်")
+                        : new LocalizedString("Neighborhood day", "ရပ်ကွက်နေ့");
+                    blocks = List.of(
+                        new ItineraryBlock("morning", new LocalizedString("Slow breakfast", "ဖြည်းဖြည်းနံနက်စာ"),
+                            new LocalizedString("Enjoy a local breakfast and coffee near where you’re staying.", "တည်းခိုရာအနီးမှာ ဒေသနံနက်စာနဲ့ ကော်ဖီ သောက်ပါ။")),
+                        new ItineraryBlock("afternoon",
+                            dayNumber == daysWanted ? new LocalizedString("Checkout", "ထွက်ခွာချိန်") : new LocalizedString("Local market", "ဒေသဈေး"),
+                            dayNumber == daysWanted ? new LocalizedString("Pack calmly and confirm your airport or onward transfer.", "အေးဆေးထုပ်ပိုးပြီး လေဆိပ် သို့မဟုတ် ဆက်သွားမယ့်ယာဉ်ကို အတည်ပြုပါ။")
+                                : new LocalizedString("Browse a neighborhood market and pick up a few souvenirs.", "ရပ်ကွက်ဈေးကို လျှောက်ကြည့်ပြီး အမှတ်တရပစ္စည်း ဝယ်ပါ။")),
+                        new ItineraryBlock("evening", new LocalizedString("Dinner", "ညစာ"), dinner)
+                    );
+                    days.add(new TripPlanDay(dayNumber, title, pacedBlocks(blocks, pace, dayNumber == daysWanted), null, null));
+                    continue;
+                }
+                title = north
+                    ? new LocalizedString("Hanoi at your own pace", "ဟနွိုင်းကို ကိုယ်ပိုင်ပုံစံနဲ့ လည်မယ်")
+                    : new LocalizedString("Ho Chi Minh City at your own pace", "ဟိုချီမင်းကို ကိုယ်ပိုင်ပုံစံနဲ့ လည်မယ်");
+                blocks = List.of(
+                    new ItineraryBlock("morning",
+                        north ? new LocalizedString("Old Quarter walk", "မြို့ဟောင်းရပ်ကွက် လမ်းလျှောက်") : new LocalizedString("District 1 landmarks", "District 1 အထင်ကရနေရာများ"),
+                        north ? new LocalizedString("Wander around Hoan Kiem Lake and the old trading streets.", "ဟွမ်ကိမ်ကန်နဲ့ ကုန်သွယ်လမ်းဟောင်းတွေကို လျှောက်လည်ပါ။")
+                              : new LocalizedString("See the Central Post Office, Ben Thanh Market, and nearby cafes.", "စာတိုက်ကြီး၊ ဘန်သန်ဈေးနဲ့ အနီးက ကော်ဖီဆိုင်တွေကို လည်ပါ။")),
+                    new ItineraryBlock("afternoon",
+                        north ? new LocalizedString("Temple of Literature", "စာပေဗိမာန်") : new LocalizedString("History museum visit", "သမိုင်းပြတိုက် လည်ပတ်"),
+                        north ? new LocalizedString("Quiet courtyards at Vietnam’s first university.", "ဗီယက်နမ်ရဲ့ ပထမဆုံးတက္ကသိုလ် ဝင်းခြံအေးချမ်းချမ်း။")
+                              : new LocalizedString("Learn about the city’s past at the War Remnants Museum.", "စစ်အကြွင်းအကျန်ပြတိုက်မှာ မြို့ရဲ့ သမိုင်းကို လေ့လာပါ။")),
+                    new ItineraryBlock("evening", new LocalizedString("Dinner", "ညစာ"), dinner)
+                );
             } else {
                 title = stayFallbackTitle(primaryStay, i - tourDays.size(), dayNumber == daysWanted);
                 blocks = stayFallbackBlocks(primaryStay, i - tourDays.size(), dayNumber == daysWanted, dinner);
             }
-            days.add(new TripPlanDay(dayNumber, title, blocks, useTour ? primaryTour.slug() : null, primaryStay.slug()));
+            blocks = pacedBlocks(blocks, pace, dayNumber == daysWanted);
+            days.add(new TripPlanDay(dayNumber, title, blocks, useTour ? primaryTour.slug() : null, outsideDaNang ? null : primaryStay.slug()));
         }
 
         int estimatedUsd = Math.min(budget, (int) Math.round(primaryTour.priceFromUsd() * request.guests() * 0.35 + primaryStay.priceFromUsd() * nights));
+        LocalizedString summary = outsideDaNang
+            ? new LocalizedString(
+                "A " + daysWanted + "-day Vietnam sketch around " + primaryTour.title().en() + ".",
+                daysWanted + " ရက် ဗီယက်နမ်အစီအစဉ် - " + primaryTour.title().my() + "။")
+            : new LocalizedString(
+                "A " + daysWanted + "-day Vietnam sketch mixing " + primaryTour.title().en() + " with " + primaryStay.title().en() + ".",
+                daysWanted + " ရက် ဗီယက်နမ်အစီအစဉ် - " + primaryTour.title().my() + " နှင့် " + primaryStay.title().my() + "။");
         TripPlanResponse response = withPlanMeta(
             sanitizePlan(new TripPlanResponse(
                 "plan_sample_" + Instant.now().toEpochMilli(),
-                new LocalizedString(
-                    "A " + daysWanted + "-day Vietnam sketch mixing " + primaryTour.title().en() + " with " + primaryStay.title().en() + ".",
-                    daysWanted + " ရက် ဗီယက်နမ်အစီအစဉ် - " + primaryTour.title().my() + " နှင့် " + primaryStay.title().my() + "။"
-                ),
+                summary,
                 days,
                 estimatedUsd,
                 new LocalizedString("", ""),
@@ -1750,6 +1838,14 @@ public class AppService {
         return toGuestBookingView(canceled);
     }
 
+    public BookingInquiry bookingByShareToken(String token) {
+        BookingInquiry booking = findBookingByGuestShareToken(token);
+        if (booking == null) {
+            throw new ApiException(404, "Quote not found");
+        }
+        return booking;
+    }
+
     public BookingInquiry bookingById(String id) {
         return requireBooking(id);
     }
@@ -1801,52 +1897,82 @@ public class AppService {
 
     public synchronized DepositCheckoutResponse startDepositCheckoutForShareToken(
         String token,
-        @Nullable DepositCheckoutRequest body
+        @Nullable DepositCheckoutRequest body,
+        @Nullable String customerId
     ) {
         BookingInquiry booking = findBookingByGuestShareToken(token);
         if (booking == null) {
             throw new ApiException(404, "Quote not found");
         }
-        return startDepositCheckout(booking, body);
+        return startDepositCheckout(booking, body, customerId);
+    }
+
+    /** Same ownership rule as bookingsForUser: linked user, or an unlinked booking with the user's email. */
+    public boolean ownsBooking(String userId, BookingInquiry booking) {
+        if (booking.userId() != null) return userId.equals(booking.userId());
+        GuestUserRecord user = accountService.findUserById(userId);
+        return user != null && booking.email() != null && booking.email().equalsIgnoreCase(user.email());
     }
 
     public synchronized DepositCheckoutResponse startDepositCheckoutForUser(
         String userId,
         String bookingId,
-        @Nullable DepositCheckoutRequest body
+        @Nullable DepositCheckoutRequest body,
+        @Nullable String customerId
     ) {
         BookingInquiry booking = requireBooking(bookingId);
-        if (!userId.equals(booking.userId())) {
+        if (!ownsBooking(userId, booking)) {
             throw new ApiException(403, "Not your inquiry");
         }
-        return startDepositCheckout(booking, body);
+        return startDepositCheckout(booking, body, customerId);
     }
 
-    public synchronized void handleStripeWebhook(String payload, @Nullable String signatureHeader) {
+    public synchronized @Nullable String handleStripeWebhook(String payload, @Nullable String signatureHeader) {
         StripeDepositService.StripePaymentEvent event =
             stripeDepositService.parsePaymentEvent(payload, signatureHeader);
         if (event == null) {
-            return;
+            return null;
         }
         markDepositPaid(event.bookingId(), event.sessionId(), event.paymentIntentId());
+        return event.bookingId();
     }
 
-    private DepositCheckoutResponse startDepositCheckout(BookingInquiry booking, @Nullable DepositCheckoutRequest body) {
+    private DepositCheckoutResponse startDepositCheckout(
+        BookingInquiry booking,
+        @Nullable DepositCheckoutRequest body,
+        @Nullable String customerId
+    ) {
         stripeDepositService.assertDepositPayable(booking);
         if (!stripeDepositService.stripeEnabled()) {
-            return new DepositCheckoutResponse("", false);
+            return new DepositCheckoutResponse("", false, 0);
         }
         String base = guestSiteUrl();
         String token = booking.guestShareToken();
         String quotePath = token == null || token.isBlank() ? "/account" : "/share/quote/" + token;
-        String success = body != null && body.successUrl() != null && !body.successUrl().isBlank()
-            ? body.successUrl()
-            : base + quotePath + "?deposit=paid";
-        String cancel = body != null && body.cancelUrl() != null && !body.cancelUrl().isBlank()
-            ? body.cancelUrl()
-            : base + quotePath + "?deposit=cancelled";
+        String returnUrl = checkoutReturnUrl(base, body == null ? null : body.successUrl(), quotePath + "?deposit=paid");
+        String openIntent = booking.stripePaymentIntentId();
+        if (openIntent != null && !openIntent.isBlank()) {
+            StripeDepositService.DepositIntent intent = stripeDepositService.retrieveDepositIntent(openIntent);
+            if ("succeeded".equals(intent.status())) {
+                markDepositPaid(booking.id(), null, openIntent);
+                throw new ApiException(409, "Deposit already paid");
+            }
+            if ("processing".equals(intent.status())) {
+                throw new ApiException(409, "Your payment is still processing");
+            }
+            if (!"canceled".equals(intent.status())) stripeDepositService.cancelDepositIntent(openIntent);
+        }
+        String openSession = booking.stripeCheckoutSessionId();
+        if (openSession != null && !openSession.isBlank()) {
+            String paid = stripeDepositService.paidCheckoutIntent(openSession, booking.id());
+            if (paid != null) {
+                markDepositPaid(booking.id(), openSession, paid);
+                throw new ApiException(409, "Deposit already paid");
+            }
+            stripeDepositService.retireCheckoutSession(openSession, booking.id());
+        }
         StripeDepositService.CheckoutSession session =
-            stripeDepositService.createCheckout(booking, success, cancel);
+            stripeDepositService.createCheckout(booking, returnUrl, customerId);
         BookingInquiry pending = booking.withStripePayment(
             session.sessionId(),
             null,
@@ -1854,7 +1980,13 @@ public class AppService {
             "pending"
         );
         replaceBooking(pending);
-        return new DepositCheckoutResponse(session.url(), true);
+        return new DepositCheckoutResponse(session.clientSecret(), true, session.amountUsd());
+    }
+
+    /** Only accepts return URLs on the guest site. */
+    private static String checkoutReturnUrl(String base, @Nullable String requested, String fallbackPath) {
+        if (requested != null && requested.startsWith(base + "/")) return requested;
+        return base + fallbackPath;
     }
 
     private void markDepositPaid(String bookingId, @Nullable String sessionId, @Nullable String paymentIntentId) {
@@ -1880,7 +2012,9 @@ public class AppService {
             ? booking.depositAmountUsd()
             : stripeDepositService.defaultDepositUsd();
         String depositStatus = booking.depositStatusOrNone();
-        boolean canPay = booking.isDepositRequested() && !"paid".equals(depositStatus);
+        String bookingStatus = booking.statusOrNew();
+        boolean canPay = booking.isDepositRequested() && !"paid".equals(depositStatus)
+            && !"closed".equals(bookingStatus) && !"canceled".equals(bookingStatus);
         boolean stripeCheckout = canPay && stripeDepositService.stripeEnabled();
         LocalizedString instructions = stripeDepositService.manualDepositInstructions();
         String confirmation = "confirmed".equals(booking.statusOrNew()) ? booking.confirmationNumber() : null;
@@ -2925,6 +3059,22 @@ public class AppService {
         } catch (Exception exception) {
             throw new ApiException(400, "Invalid dates");
         }
+    }
+
+    private List<ItineraryBlock> pacedBlocks(List<ItineraryBlock> blocks, String pace, boolean lastDay) {
+        if (lastDay || !("relaxed".equals(pace) || "packed".equals(pace))) return blocks;
+        return blocks.stream().map(block -> {
+            if (!"afternoon".equals(block.part())) return block;
+            if ("relaxed".equals(pace)) {
+                return new ItineraryBlock("afternoon",
+                    new LocalizedString("Free time", "အလွတ်ချိန်"),
+                    new LocalizedString("Rest, find a cafe, or explore on your own. Optional: " + block.title().en() + ".",
+                        "အနားယူပါ၊ ကော်ဖီဆိုင်ထိုင်ပါ၊ ကိုယ်တိုင်လျှောက်လည်ပါ။ စိတ်ဝင်စားရင် — " + block.title().my() + "။"));
+            }
+            return new ItineraryBlock("afternoon", block.title(),
+                new LocalizedString(block.detail().en() + " Add a nearby market or viewpoint before dinner.",
+                    block.detail().my() + " ညစာမစားခင် အနီးက ဈေး သို့မဟုတ် ရှုခင်းနေရာ တစ်ခု ထပ်သွားပါ။"));
+        }).toList();
     }
 
     private List<ItineraryBlock> fallbackTourBlocks(TourDay day, LocalizedString dinner) {

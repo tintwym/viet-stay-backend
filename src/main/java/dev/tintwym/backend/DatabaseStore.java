@@ -378,6 +378,17 @@ public class DatabaseStore {
                       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
                     )
                     """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS mmqr_records (
+                      id TEXT PRIMARY KEY,
+                      kind TEXT NOT NULL,
+                      payload JSONB NOT NULL,
+                      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE INDEX IF NOT EXISTS idx_mmqr_records_kind ON mmqr_records (kind, updated_at DESC)
+                    """);
                 // Overlap lookup indexes. ISO yyyy-MM-dd text is immutable; ::date / to_date are not.
                 statement.executeUpdate("DROP INDEX IF EXISTS idx_bookings_confirmed_selection_dates");
                 statement.executeUpdate("DROP INDEX IF EXISTS idx_calendar_blocks_slug_range");
@@ -2214,6 +2225,72 @@ public class DatabaseStore {
         } catch (Exception exception) {
             System.err.println("[db] ops entity list failed: " + exception.getMessage());
             return List.of();
+        }
+    }
+
+    public boolean saveMmqrRecord(String kind, String id, Object payload) {
+        if (!ready) return false;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            """
+            INSERT INTO mmqr_records (id, kind, payload, updated_at)
+            VALUES (?, ?, CAST(? AS jsonb), NOW())
+            ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()
+            """
+        )) {
+            statement.setString(1, id);
+            statement.setString(2, kind);
+            statement.setString(3, objectMapper.writeValueAsString(payload));
+            statement.executeUpdate();
+            return true;
+        } catch (Exception exception) {
+            System.err.println("[db] mmqr save failed: " + exception.getMessage());
+            return false;
+        }
+    }
+
+    public <T> @Nullable T findMmqrRecord(String id, Class<T> type) {
+        if (!ready) return null;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT payload::text FROM mmqr_records WHERE id = ?"
+        )) {
+            statement.setString(1, id);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next() ? objectMapper.readValue(resultSet.getString(1), type) : null;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] mmqr find failed: " + exception.getMessage());
+            throw new ApiException(503, "Could not load payment details. Please try again.");
+        }
+    }
+
+    public <T> List<T> listMmqrRecords(String kind, Class<T> type) {
+        if (!ready) return List.of();
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT payload::text FROM mmqr_records WHERE kind = ? ORDER BY updated_at DESC LIMIT 200"
+        )) {
+            statement.setString(1, kind);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<T> items = new java.util.ArrayList<>();
+                while (resultSet.next()) {
+                    items.add(objectMapper.readValue(resultSet.getString(1), type));
+                }
+                return items;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] mmqr list failed: " + exception.getMessage());
+            throw new ApiException(503, "Could not load payments. Please try again.");
+        }
+    }
+
+    public void deleteMmqrRecord(String id) {
+        if (!ready) return;
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "DELETE FROM mmqr_records WHERE id = ?"
+        )) {
+            statement.setString(1, id);
+            statement.executeUpdate();
+        } catch (Exception exception) {
+            System.err.println("[db] mmqr delete failed: " + exception.getMessage());
         }
     }
 

@@ -282,7 +282,7 @@ class MemberFeaturesIntegrationTest {
                 post("/api/auth/register")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("""
-                        {"name": "Member Guest", "email": "%s", "password": "secret-pass-12"}
+                        {"name": "Member Guest", "email": "%s", "password": "Secret-pass-12!"}
                         """.formatted(email)))
             .andExpect(status().isOk())
             .andReturn();

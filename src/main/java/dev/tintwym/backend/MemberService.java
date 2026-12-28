@@ -240,6 +240,10 @@ public class MemberService {
 
     public synchronized BillingSetupIntentResponse createSetupIntent(GuestUserRecord user) {
         requireStripeBilling();
+        rateLimiter.check("billing-setup:" + user.id(), 10, 60 * 60_000L);
+        if (billingMethods(user.id()).size() >= MAX_BILLING_METHODS_PER_USER) {
+            throw new ApiException(400, "You can save up to " + MAX_BILLING_METHODS_PER_USER + " cards");
+        }
         String customerId = ensureStripeCustomer(user);
         return new BillingSetupIntentResponse(stripeDepositService.createSetupIntent(customerId, user.id()), customerId);
     }
@@ -310,6 +314,42 @@ public class MemberService {
             throw new ApiException(503, "Could not remove card");
         }
         billingMethods.removeIf(item -> item.id().equals(id) && item.userId().equals(userId));
+    }
+
+    public @Nullable String savedCardCustomer(String userId) {
+        if (billingMethods(userId).isEmpty()) return null;
+        String stored = databaseStore.isReady() ? databaseStore.findStripeCustomerId(userId) : null;
+        return stored != null ? stored : stripeCustomerIds.get(userId);
+    }
+
+    /** Stripe customer for a signed-in guest paying a deposit, or null when Stripe is off. */
+    public synchronized @Nullable String checkoutCustomer(GuestUserRecord user) {
+        if (!stripeDepositService.stripeEnabled()) return null;
+        try {
+            return ensureStripeCustomer(user);
+        } catch (ApiException exception) {
+            System.err.println("[billing] checkout customer failed: " + exception.getMessage());
+            return null;
+        }
+    }
+
+    /** Records a card the guest saved during deposit checkout. */
+    public void recordCheckoutCard(BookingInquiry booking) {
+        String userId = bookingOwnerId(booking);
+        String intentId = booking.stripePaymentIntentId();
+        if (userId == null || userId.isBlank() || intentId == null || intentId.isBlank()) return;
+        if (!stripeDepositService.stripeEnabled()) return;
+        String customerId = databaseStore.isReady() ? databaseStore.findStripeCustomerId(userId) : null;
+        if (customerId == null) customerId = stripeCustomerIds.get(userId);
+        if (customerId == null) return;
+        GuestUserRecord user = accountService.findUserById(userId);
+        if (user == null) return;
+        try {
+            StripeDepositService.PaymentMethodInfo info = stripeDepositService.savedCardFromIntent(intentId, customerId);
+            if (info != null) confirmBillingMethod(user, info.id());
+        } catch (ApiException exception) {
+            System.err.println("[billing] could not record checkout card: " + exception.getMessage());
+        }
     }
 
     private void requireStripeBilling() {

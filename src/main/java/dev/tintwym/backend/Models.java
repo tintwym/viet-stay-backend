@@ -394,7 +394,9 @@ record BookingRequest(
     @Size(max = 2000) String message,
     String website,
     String redemptionId,
-    @Size(max = 32) String promoCode
+    @Size(max = 32) String promoCode,
+    Boolean flexibleDates,
+    String contactMethod
 ) {}
 
 record BookingInquiry(
@@ -657,7 +659,11 @@ record DepositCheckoutRequest(
     @Size(max = 500) String cancelUrl
 ) {}
 
-record DepositCheckoutResponse(String url, boolean stripe) {}
+record DepositCheckoutResponse(String clientSecret, boolean stripe, int amountUsd) {}
+
+record DepositIntentResponse(String clientSecret, String customerSessionClientSecret, int amountUsd) {}
+
+record StripeAdminStatus(boolean enabled, boolean publishableKeySet, boolean webhookSet, String mode, int depositAmountUsd) {}
 
 record DepositPublicConfig(
     boolean stripeEnabled,
@@ -735,7 +741,11 @@ record TripPlanRequest(
     @NotBlank String checkOut,
     @NotNull @Min(1) @Max(20) Integer guests,
     @NotEmpty List<String> interests,
-    String notes
+    String notes,
+    /** north | central | south | any */
+    String startRegion,
+    /** relaxed | balanced | packed */
+    String pace
 ) {}
 
 record TripPlanDay(
