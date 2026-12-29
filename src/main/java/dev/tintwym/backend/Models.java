@@ -1041,6 +1041,19 @@ record CatalogSearchRequest(
     @NotBlank String kind
 ) {}
 
+record FaqTurn(
+    @Size(max = 20) String role,
+    @Size(max = 800) String text
+) {}
+
+record FaqRequest(
+    @NotBlank @Size(max = 500) String question,
+    @NotBlank String locale,
+    @Size(max = 8) List<FaqTurn> history
+) {}
+
+record FaqResponse(String answer, String href) {}
+
 @JsonIgnoreProperties(ignoreUnknown = true)
 record CatalogSearchStayFilters(
     Integer guests,

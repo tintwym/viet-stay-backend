@@ -296,12 +296,12 @@ public class AppService {
     private List<AppAlert> listAppAlertsMerged() {
         List<AppAlert> db = databaseStore.isReady() ? databaseStore.listAppAlerts() : List.of();
         if (db.isEmpty()) {
-            return List.copyOf(appAlerts);
+            return appAlerts.stream().map(CatalogViDetails::fillAlert).toList();
         }
         Map<String, AppAlert> merged = new java.util.LinkedHashMap<>();
         db.forEach(item -> merged.put(item.id(), item));
         appAlerts.forEach(item -> merged.putIfAbsent(item.id(), item));
-        return new ArrayList<>(merged.values());
+        return merged.values().stream().map(CatalogViDetails::fillAlert).toList();
     }
 
     private static String newOpsId(String prefix) {
@@ -1203,7 +1203,9 @@ public class AppService {
         }
         // No published host-moderated rows yet — fall back to catalog samples
         // (frontend labels these as examples, not verified stays).
-        return CatalogData.reviews().getOrDefault(slug, List.of());
+        return CatalogData.reviews().getOrDefault(slug, List.of()).stream()
+            .map(CatalogViDetails::fillReview)
+            .toList();
     }
 
     public Homestay publicHomestay(String slug) {
@@ -1495,6 +1497,10 @@ public class AppService {
         rateLimiter.check("catalog-search:" + clientKey, 30, 60 * 60_000L);
     }
 
+    public void checkFaqRate(String clientKey) {
+        rateLimiter.check("faq:" + clientKey, 20, 60 * 60_000L);
+    }
+
     public CatalogSearchResponse interpretCatalogSearch(CatalogSearchRequest request) {
         String kind = request.kind() == null ? "stays" : request.kind().trim().toLowerCase(Locale.ROOT);
         if (!"stays".equals(kind) && !"tours".equals(kind)) {
@@ -1666,8 +1672,8 @@ public class AppService {
                 boolean north = "north".equals(region);
                 if (dayNumber == daysWanted || i - tourDays.size() > 0) {
                     title = dayNumber == daysWanted
-                        ? new LocalizedString("Farewell morning", "နှုတ်ဆက်နံနက်")
-                        : new LocalizedString("Neighborhood day", "ရပ်ကွက်နေ့");
+                        ? new LocalizedString("Farewell morning", "နှုတ်ဆက်နံနက်", "Buổi sáng chia tay")
+                        : new LocalizedString("Neighborhood day", "ရပ်ကွက်နေ့", "Một ngày quanh khu");
                     blocks = List.of(
                         new ItineraryBlock("morning", new LocalizedString("Slow breakfast", "ဖြည်းဖြည်းနံနက်စာ"),
                             new LocalizedString("Enjoy a local breakfast and coffee near where you’re staying.", "တည်းခိုရာအနီးမှာ ဒေသနံနက်စာနဲ့ ကော်ဖီ သောက်ပါ။")),
@@ -1681,8 +1687,8 @@ public class AppService {
                     continue;
                 }
                 title = north
-                    ? new LocalizedString("Hanoi at your own pace", "ဟနွိုင်းကို ကိုယ်ပိုင်ပုံစံနဲ့ လည်မယ်")
-                    : new LocalizedString("Ho Chi Minh City at your own pace", "ဟိုချီမင်းကို ကိုယ်ပိုင်ပုံစံနဲ့ လည်မယ်");
+                    ? new LocalizedString("Hanoi at your own pace", "ဟနွိုင်းကို ကိုယ်ပိုင်ပုံစံနဲ့ လည်မယ်", "Hà Nội theo nhịp của bạn")
+                    : new LocalizedString("Ho Chi Minh City at your own pace", "ဟိုချီမင်းကို ကိုယ်ပိုင်ပုံစံနဲ့ လည်မယ်", "TP.HCM theo nhịp của bạn");
                 blocks = List.of(
                     new ItineraryBlock("morning",
                         north ? new LocalizedString("Old Quarter walk", "မြို့ဟောင်းရပ်ကွက် လမ်းလျှောက်") : new LocalizedString("District 1 landmarks", "District 1 အထင်ကရနေရာများ"),
@@ -1703,13 +1709,17 @@ public class AppService {
         }
 
         int estimatedUsd = Math.min(budget, (int) Math.round(primaryTour.priceFromUsd() * request.guests() * 0.35 + primaryStay.priceFromUsd() * nights));
+        String tourVi = primaryTour.title().vi() != null ? primaryTour.title().vi() : primaryTour.title().en();
+        String stayVi = primaryStay.title().vi() != null ? primaryStay.title().vi() : primaryStay.title().en();
         LocalizedString summary = outsideDaNang
             ? new LocalizedString(
                 "A " + daysWanted + "-day Vietnam sketch around " + primaryTour.title().en() + ".",
-                daysWanted + " ရက် ဗီယက်နမ်အစီအစဉ် - " + primaryTour.title().my() + "။")
+                daysWanted + " ရက် ဗီယက်နမ်အစီအစဉ် - " + primaryTour.title().my() + "။",
+                "Phác thảo Việt Nam " + daysWanted + " ngày quanh " + tourVi + ".")
             : new LocalizedString(
                 "A " + daysWanted + "-day Vietnam sketch mixing " + primaryTour.title().en() + " with " + primaryStay.title().en() + ".",
-                daysWanted + " ရက် ဗီယက်နမ်အစီအစဉ် - " + primaryTour.title().my() + " နှင့် " + primaryStay.title().my() + "။");
+                daysWanted + " ရက် ဗီယက်နမ်အစီအစဉ် - " + primaryTour.title().my() + " နှင့် " + primaryStay.title().my() + "။",
+                "Phác thảo Việt Nam " + daysWanted + " ngày, kết hợp " + tourVi + " với " + stayVi + ".");
         TripPlanResponse response = withPlanMeta(
             sanitizePlan(new TripPlanResponse(
                 "plan_sample_" + Instant.now().toEpochMilli(),
@@ -2709,7 +2719,7 @@ public class AppService {
             databaseStore.listCatalogTours().forEach(tour -> merged.put(tour.slug(), tour));
         }
         catalogTourOverrides.forEach(merged::put);
-        return new ArrayList<>(merged.values());
+        return CatalogVi.applyTours(new ArrayList<>(merged.values()));
     }
 
     private List<Homestay> mergeHomestays() {
@@ -2719,7 +2729,7 @@ public class AppService {
             databaseStore.listCatalogHomestays().forEach(stay -> merged.put(stay.slug(), stay));
         }
         catalogHomestayOverrides.forEach(merged::put);
-        return merged.values().stream().map(this::enrichHomestay).toList();
+        return CatalogVi.applyHomestays(merged.values().stream().map(this::enrichHomestay).toList());
     }
 
     private List<TravelPackage> mergePackages() {
@@ -2729,7 +2739,7 @@ public class AppService {
             databaseStore.listCatalogPackages().forEach(pkg -> merged.put(pkg.slug(), pkg));
         }
         catalogPackageOverrides.forEach(merged::put);
-        return new ArrayList<>(merged.values());
+        return CatalogVi.applyPackages(new ArrayList<>(merged.values()));
     }
 
     private Homestay enrichHomestay(Homestay stay) {
@@ -2743,7 +2753,8 @@ public class AppService {
             .findFirst()
             .orElse(new LocalizedString(
                 "Message us with your arrival time for transfer tips and a pinned location.",
-                "ရောက်ရှိမည့်အချိန် ပို့ပေးပါက လမ်းညွှန်နှင့် တည်နေရာ pin ပေးပါမယ်။"
+                "ရောက်ရှိမည့်အချိန် ပို့ပေးပါက လမ်းညွှန်နှင့် တည်နေရာ pin ပေးပါမယ်။",
+                "Nhắn giờ đến để chúng tôi gửi mẹo di chuyển và vị trí đã ghim."
             ));
         return new Homestay(
             stay.slug(),
@@ -3020,14 +3031,22 @@ public class AppService {
     private TripPlanResponse sanitizePlan(TripPlanResponse plan) {
         List<TripPlanDay> sanitizedDays = plan.days().stream().map(day -> new TripPlanDay(
             day.day(),
-            day.title(),
-            day.blocks(),
+            CatalogViDetails.fill(day.title()),
+            day.blocks() == null
+                ? null
+                : day.blocks().stream()
+                    .map(block -> new ItineraryBlock(
+                        block.part(),
+                        CatalogViDetails.fill(block.title()),
+                        CatalogViDetails.fill(block.detail())
+                    ))
+                    .toList(),
             getTour(day.suggestedTourSlug()) != null ? day.suggestedTourSlug() : null,
             getHomestay(day.suggestedHomestaySlug()) != null ? day.suggestedHomestaySlug() : null
         )).toList();
         return new TripPlanResponse(
             plan.id(),
-            plan.summary(),
+            CatalogViDetails.fill(plan.summary()),
             sanitizedDays,
             plan.estimatedUsd(),
             plan.disclaimer(),
@@ -3066,14 +3085,18 @@ public class AppService {
         return blocks.stream().map(block -> {
             if (!"afternoon".equals(block.part())) return block;
             if ("relaxed".equals(pace)) {
+                String titleVi = block.title().vi() != null ? block.title().vi() : block.title().en();
                 return new ItineraryBlock("afternoon",
-                    new LocalizedString("Free time", "အလွတ်ချိန်"),
+                    new LocalizedString("Free time", "အလွတ်ချိန်", "Thời gian tự do"),
                     new LocalizedString("Rest, find a cafe, or explore on your own. Optional: " + block.title().en() + ".",
-                        "အနားယူပါ၊ ကော်ဖီဆိုင်ထိုင်ပါ၊ ကိုယ်တိုင်လျှောက်လည်ပါ။ စိတ်ဝင်စားရင် — " + block.title().my() + "။"));
+                        "အနားယူပါ၊ ကော်ဖီဆိုင်ထိုင်ပါ၊ ကိုယ်တိုင်လျှောက်လည်ပါ။ စိတ်ဝင်စားရင် — " + block.title().my() + "။",
+                        "Nghỉ, ngồi quán hoặc tự đi. Nếu muốn: " + titleVi + "."));
             }
+            String detailVi = block.detail().vi() != null ? block.detail().vi() : block.detail().en();
             return new ItineraryBlock("afternoon", block.title(),
                 new LocalizedString(block.detail().en() + " Add a nearby market or viewpoint before dinner.",
-                    block.detail().my() + " ညစာမစားခင် အနီးက ဈေး သို့မဟုတ် ရှုခင်းနေရာ တစ်ခု ထပ်သွားပါ။"));
+                    block.detail().my() + " ညစာမစားခင် အနီးက ဈေး သို့မဟုတ် ရှုခင်းနေရာ တစ်ခု ထပ်သွားပါ။",
+                    detailVi + " Thêm một chợ hoặc điểm ngắm gần đó trước bữa tối."));
         }).toList();
     }
 
@@ -3112,21 +3135,25 @@ public class AppService {
     }
 
     private LocalizedString stayFallbackTitle(Homestay stay, int stayDayIndex, boolean lastDay) {
+        String viTitle = stay.title().vi() != null && !stay.title().vi().isBlank() ? stay.title().vi() : stay.title().en();
         if (lastDay) {
             return new LocalizedString(
                 stay.title().en() + " farewell morning",
-                stay.title().my() + " နှုတ်ဆက်နံနက်"
+                stay.title().my() + " နှုတ်ဆက်နံနက်",
+                viTitle + " — buổi sáng chia tay"
             );
         }
         if (stayDayIndex == 0) {
             return new LocalizedString(
                 stay.title().en() + " check-in",
-                stay.title().my() + " check-in"
+                stay.title().my() + " check-in",
+                viTitle + " — nhận phòng"
             );
         }
         return new LocalizedString(
             stay.title().en() + " neighborhood day",
-            stay.title().my() + " ရပ်ကွက်နေ့"
+            stay.title().my() + " ရပ်ကွက်နေ့",
+            viTitle + " — một ngày quanh khu"
         );
     }
 

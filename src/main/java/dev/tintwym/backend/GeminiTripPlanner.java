@@ -37,14 +37,14 @@ public class GeminiTripPlanner {
                 You are An Viet trip planner for Vietnam tours and family homestays.
                 Return ONLY valid JSON with this exact shape:
                 {
-                  "summary": {"en": string, "my": string},
+                  "summary": {"en": string, "my": string, "vi": string},
                   "days": [{
                     "day": number,
-                    "title": {"en": string, "my": string},
+                    "title": {"en": string, "my": string, "vi": string},
                     "blocks": [{
                       "part": "morning"|"afternoon"|"evening",
-                      "title": {"en": string, "my": string},
-                      "detail": {"en": string, "my": string}
+                      "title": {"en": string, "my": string, "vi": string},
+                      "detail": {"en": string, "my": string, "vi": string}
                     }],
                     "suggestedTourSlug": string,
                     "suggestedHomestaySlug": string
@@ -57,7 +57,7 @@ public class GeminiTripPlanner {
                 - If startRegion is north, central, or south, begin the trip in Hanoi, Da Nang, or Ho Chi Minh City respectively and keep the route realistic for that region. Leave suggestedHomestaySlug empty on days spent outside that stay's city.
                 - Respect pace: relaxed means one main activity a day with free time, balanced means two, packed means a full schedule.
                 - Keep day count close to trip nights, between 2 and 6.
-                - Write all localized fields in English and Burmese.
+                - Write all localized fields in English, Burmese, and Vietnamese.
                 - Day titles must NOT include "Day 1", "Day 2", or "ngày N" — the UI already shows the day number.
                 - Evening blocks should name a real local dish or restaurant style (e.g. cao lầu, mi Quang, bay seafood) — do not repeat the same generic "Dinner & settle" text every day.
                 - Do not include setup notes, API keys, sample/fallback wording, or developer disclaimers.

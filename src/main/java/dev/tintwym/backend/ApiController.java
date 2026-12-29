@@ -24,17 +24,20 @@ public class ApiController {
     private final MemberService memberService;
     private final MmqrService mmqrService;
     private final StripeIntentService stripeIntentService;
+    private final GeminiFaqAssistant faqAssistant;
 
     public ApiController(
         AppService appService,
         MemberService memberService,
         MmqrService mmqrService,
-        StripeIntentService stripeIntentService
+        StripeIntentService stripeIntentService,
+        GeminiFaqAssistant faqAssistant
     ) {
         this.appService = appService;
         this.memberService = memberService;
         this.mmqrService = mmqrService;
         this.stripeIntentService = stripeIntentService;
+        this.faqAssistant = faqAssistant;
     }
 
     @GetMapping("/health")
@@ -155,6 +158,16 @@ public class ApiController {
     ) {
         appService.checkTripPlanRate(tripPlanRateKey(http, authorization));
         return appService.createTripPlan(request, authorization, SessionCookies.readGuest(http));
+    }
+
+    @PostMapping("/ai/faq")
+    public FaqResponse faq(
+        @Valid @RequestBody FaqRequest request,
+        HttpServletRequest http,
+        @RequestHeader(value = "Authorization", required = false) String authorization
+    ) {
+        appService.checkFaqRate(tripPlanRateKey(http, authorization));
+        return faqAssistant.answer(request);
     }
 
     @PostMapping("/ai/catalog-search")

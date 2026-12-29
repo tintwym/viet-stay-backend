@@ -36,32 +36,28 @@ final class CatalogVi {
 
     private static Tour applyTour(Tour tour) {
         TourMeta meta = TOUR_META.get(tour.slug());
-        if (meta == null) {
-            return tour;
-        }
-        ViTriple vi = meta.vi();
+        LocalizedString title = meta == null ? tour.title() : withVi(tour.title(), meta.vi().title(), null, null);
+        LocalizedString region = meta == null ? tour.region() : withVi(tour.region(), null, meta.vi().region(), null);
+        LocalizedString summary = meta == null ? tour.summary() : withVi(tour.summary(), null, null, meta.vi().summary());
         return new Tour(
             tour.slug(),
-            withVi(tour.title(), vi.title(), null, null),
-            withVi(tour.region(), null, vi.region(), null),
-            withVi(tour.summary(), null, null, vi.summary()),
+            title,
+            region,
+            summary,
             tour.days(),
             tour.priceFromUsd(),
             tour.image(),
-            tour.imageAlt(),
-            tour.inclusions(),
-            tour.itinerary(),
-            meta.baseCity(),
-            meta.seasonNote()
+            CatalogViDetails.fill(tour.imageAlt()),
+            CatalogViDetails.fillAll(tour.inclusions()),
+            CatalogViDetails.fillDays(tour.itinerary()),
+            meta == null ? tour.baseCity() : meta.baseCity(),
+            meta == null ? CatalogViDetails.fill(tour.seasonNote()) : meta.seasonNote()
         );
     }
 
     private static Homestay applyHomestay(Homestay stay) {
         HomestayVi vi = HOMESTAY_VI.get(stay.slug());
         LocalizedString grab = grabTip(stay.slug());
-        if (vi == null && grab == null) {
-            return stay;
-        }
         return new Homestay(
             stay.slug(),
             vi != null ? withVi(stay.title(), vi.title(), null, null) : stay.title(),
@@ -78,43 +74,43 @@ final class CatalogVi {
             stay.lat(),
             stay.lng(),
             stay.image(),
-            stay.imageAlt(),
+            CatalogViDetails.fill(stay.imageAlt()),
             stay.photos(),
             stay.rating(),
             stay.reviewCount(),
-            stay.amenities(),
+            CatalogViDetails.fillAll(stay.amenities()),
             stay.tags(),
-            stay.hostNotes(),
-            stay.gettingHere(),
-            grab != null ? grab : stay.grabTip(),
+            CatalogViDetails.fill(stay.hostNotes()),
+            CatalogViDetails.fill(stay.gettingHere()),
+            grab != null ? grab : CatalogViDetails.fill(stay.grabTip()),
             stay.stayType()
         );
     }
 
     private static TravelPackage applyPackage(TravelPackage pkg) {
         ViTriple vi = PACKAGE_VI.get(pkg.slug());
-        if (vi == null) {
-            return pkg;
-        }
         return new TravelPackage(
             pkg.slug(),
-            withVi(pkg.title(), vi.title(), null, null),
-            withVi(pkg.region(), null, vi.region(), null),
-            withVi(pkg.summary(), null, null, vi.summary()),
-            pkg.pullQuote(),
+            vi != null ? withVi(pkg.title(), vi.title(), null, null) : pkg.title(),
+            vi != null ? withVi(pkg.region(), null, vi.region(), null) : pkg.region(),
+            vi != null ? withVi(pkg.summary(), null, null, vi.summary()) : pkg.summary(),
+            CatalogViDetails.fill(pkg.pullQuote()),
             pkg.nightsHint(),
             pkg.daysHint(),
             pkg.priceFromUsd(),
             pkg.image(),
-            pkg.imageAlt(),
+            CatalogViDetails.fill(pkg.imageAlt()),
             pkg.items(),
-            pkg.highlights(),
+            CatalogViDetails.fillAll(pkg.highlights()),
             pkg.inquiryOpen(),
-            pkg.opsNote()
+            CatalogViDetails.fill(pkg.opsNote())
         );
     }
 
     private static LocalizedString withVi(LocalizedString base, String titleVi, String regionVi, String summaryVi) {
+        if (base.vi() != null && !base.vi().isBlank()) {
+            return base;
+        }
         String vi = summaryVi != null ? summaryVi : regionVi != null ? regionVi : titleVi;
         if (vi == null || vi.isBlank()) {
             return base;
@@ -193,14 +189,14 @@ final class CatalogVi {
                 new ViTriple(
                     "Di sản Hội An & Huế",
                     "Duyên hải miền Trung",
-                    "Phố cổ đèn lồng, đo may, kinh thành Huế và đạp xe quanh đầm phá.")));
+                    "Phố cổ đèn lồng, may đo, kinh thành Huế và đạp xe quanh đầm phá.")));
         map.put(
             "mekong-delta-slow",
             new TourMeta(
                 "mekong",
                 null,
                 new ViTriple(
-                    "Chậm rãi Đồng bằng sông Cửu Long",
+                    "Ngày chậm miền Tây",
                     "Đồng bằng sông Cửu Long",
                     "Chợ nổi bình minh, thuyền vườn trái cây và một đêm homestay bên sông.")));
         map.put(
@@ -226,7 +222,7 @@ final class CatalogVi {
                 new ViTriple(
                     "Ngũ Hành Sơn & Non Nước",
                     "Đà Nẵng",
-                    "Chùa hang, view đỉnh núi và làng đá mỹ nghệ bên biển Non Nước.")));
+                    "Chùa trong hang, tầm nhìn từ đỉnh núi và làng đá mỹ nghệ bên biển Non Nước.")));
         map.put(
             "son-tra-nature",
             new TourMeta(
@@ -238,7 +234,7 @@ final class CatalogVi {
                 new ViTriple(
                     "Thiên nhiên Sơn Trà & điểm ngắm",
                     "Bán đảo Sơn Trà",
-                    "Đường rừng, tượng Bà và các vịnh yên trên bán đảo Sơn Trà.")));
+                    "Đường rừng, tượng Phật Bà và các vịnh yên trên bán đảo Sơn Trà.")));
         map.put(
             "hai-van-lang-co",
             new TourMeta(
@@ -298,11 +294,11 @@ final class CatalogVi {
                 "Loft bãi biển Mỹ Khê",
                 "Đà Nẵng",
                 "Mỹ Khê",
-                "Loft sáng, hai phút tới cát — dạo bình minh và cafe buổi sáng."));
+                "Loft sáng, hai phút tới cát — dạo bình minh và cà phê buổi sáng."));
         map.put(
             "hai-chau-courtyard-flat",
             new HomestayVi(
-                "Căn sân Hải Châu",
+                "Căn hộ sân trong Hải Châu",
                 "Đà Nẵng",
                 "Hải Châu",
                 "Căn có sân trong trung tâm — đi bộ tới chợ và quán bên sông Hàn."));
@@ -312,7 +308,7 @@ final class CatalogVi {
                 "Nhà vườn Sơn Trà",
                 "Đà Nẵng",
                 "Sơn Trà",
-                "Nhà vườn hiện đại gần bán đảo — đêm yên và sáng dễ lên Sơn Trà."));
+                "Nhà vườn gần bán đảo — đêm yên, hồ bơi riêng, sáng dễ lên Sơn Trà."));
         map.put(
             "airport-transit-studio",
             new HomestayVi(
@@ -340,7 +336,7 @@ final class CatalogVi {
                 "Phòng trên phố cà phê An Thượng",
                 "Đà Nẵng",
                 "Mỹ Khê",
-                "Phòng riêng trên phố cafe — đi bộ khắp khu An Thượng."));
+                "Phòng riêng trên phố cà phê — đi bộ khắp khu An Thượng."));
         map.put(
             "non-nuoc-stone-studio",
             new HomestayVi(
@@ -356,17 +352,17 @@ final class CatalogVi {
             "my-khe-beach-loft",
                 "Grab tới \"Võ Nguyên Giáp / Mỹ Khê\" — Grab xe máy thường nhanh khi kẹt xe ven biển.",
             "hai-chau-courtyard-flat",
-                "Grab tới \"Chợ Hàn\" hoặc địa chỉ host gửi — ô tô dừng trước cổng.",
+                "Grab tới \"Chợ Hàn\" hoặc địa chỉ chủ nhà gửi — ô tô dừng trước cổng.",
             "son-tra-garden-house",
-                "Nên GrabCar lên Sơn Trà; ghim vị trí villa trước đoạn dốc.",
+                "Nên GrabCar lên Sơn Trà; ghim vị trí nhà trước đoạn dốc.",
             "airport-transit-studio",
-                "Grab từ ga đến DAD dưới 10 phút — GrabBike chỉ khi hành lý gọn.",
+                "Grab từ khu đến sân bay DAD — dưới 10 phút; chỉ chọn GrabBike khi hành lý gọn.",
             "han-river-balcony-apt",
                 "Grab tới sảnh tòa nhà bên Bạch Đằng — thuận đi bộ Cầu Rồng.",
             "my-an-family-villa",
-                "GrabCar cho gia đình; bảo tài \"Mỹ An Beach\", host gửi mã cổng.",
+                "GrabCar hợp gia đình; bảo tài xế khu \"biển Mỹ An\", chủ nhà sẽ gửi mã cổng.",
             "an-thuong-cafe-room",
-                "GrabBike từ sân bay được; tối dùng pin host trong hẻm An Thượng.",
+                "GrabBike từ sân bay được; ban đêm dùng vị trí chủ nhà ghim trong hẻm An Thượng, sau các quán cà phê.",
             "non-nuoc-stone-studio",
                 "Grab khu \"Ngũ Hành Sơn\" — đường ven biển từ trung tâm có thể mất thêm thời gian.");
     }
@@ -377,7 +373,7 @@ final class CatalogVi {
             "halong-lagoon-escape",
             new ViTriple(
                 "Nghỉ vịnh Hạ Long",
-                "Bắc bộ & điểm tựa Đà Nẵng",
+                "Bờ biển phía Bắc & Đà Nẵng",
                 "Năm ngày giữa mây đá vôi và loft biển Đà Nẵng — kayak, một đêm trên vịnh, tối thong thả Mỹ Khê."));
         map.put(
             "central-heritage-lanterns",
@@ -390,7 +386,7 @@ final class CatalogVi {
             new ViTriple(
                 "Ngày chậm Sơn Trà",
                 "Bán đảo Sơn Trà",
-                "Bốn ngày gần Sơn Trà — hoàng hôn biển, view bán đảo và villa hồ bơi tối gia đình."));
+                "Bốn ngày gần Sơn Trà — hoàng hôn biển, điểm ngắm bán đảo và nhà vườn có hồ bơi cho buổi tối gia đình."));
         return Map.copyOf(map);
     }
 }
