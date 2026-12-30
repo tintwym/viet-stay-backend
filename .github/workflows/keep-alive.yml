@@ -1,5 +1,6 @@
-# Pings the Render web service so free-tier instances stay warm.
-# Free services usually sleep after ~15 minutes idle; every 10 minutes is enough.
+# Free Render web services sleep after ~15 minutes idle.
+# GitHub scheduled workflows often drift by hours, so each run stays alive
+# and pings every 10 minutes instead of relying on the cron firing on time.
 name: Keep Render awake
 
 on:
@@ -7,18 +8,45 @@ on:
     - cron: "*/10 * * * *"
   workflow_dispatch:
 
+concurrency:
+  group: render-keep-alive
+  cancel-in-progress: false
+
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 350
     steps:
-      - name: Health check
+      - name: Keep Render warm
         env:
           HEALTH_URL: ${{ vars.RENDER_HEALTH_URL }}
         run: |
           set -euo pipefail
           URL="${HEALTH_URL:-https://viet-stay-backend.onrender.com/api/health}"
-          echo "GET $URL"
-          # Cold wake can be slow; allow up to 90s
-          curl -fsS --max-time 90 --retry 2 --retry-delay 5 "$URL"
-          echo
+          hold_until=$((SECONDS + 19800))
+          round=1
+          while true; do
+            echo "GET $URL (round ${round})"
+            deadline=$((SECONDS + 120))
+            attempt=1
+            while true; do
+              if curl -fsS --max-time 25 "$URL"; then
+                echo
+                echo "healthy on attempt ${attempt}"
+                break
+              fi
+              if (( SECONDS >= deadline )); then
+                echo "Render health check failed after ${attempt} attempts"
+                exit 1
+              fi
+              echo "wake attempt ${attempt} failed; retrying"
+              attempt=$((attempt + 1))
+              sleep 5
+            done
+            if (( SECONDS >= hold_until )); then
+              echo "keep-alive window finished after ${round} rounds"
+              exit 0
+            fi
+            round=$((round + 1))
+            sleep 600
+          done

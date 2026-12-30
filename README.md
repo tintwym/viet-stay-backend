@@ -47,6 +47,7 @@ Recommended Render settings:
 
 - Runtime: `Docker`
 - Dockerfile: `backend/Dockerfile` if deploying from the project root, or `Dockerfile` if deploying the backend repo directly
+- Health Check Path: `/` (the API also serves `/api/health`)
 
 Set these environment variables in Render:
 
@@ -66,8 +67,9 @@ Use `render.yaml` for repeatable setup when deploying the backend repo.
 ### Cold starts (free tier)
 
 Free Render web services sleep after ~15 minutes idle. This repo includes
-`.github/workflows/keep-alive.yml`, which pings `/api/health` every 10 minutes
-once pushed to GitHub (enable Actions on the backend repo).
+`.github/workflows/keep-alive.yml`, which keeps one Actions job alive and pings
+`/api/health` every 10 minutes. GitHub cron can drift by hours, so the job itself
+holds the interval instead of depending on a new run every 10 minutes.
 
 Optional: set repository variable `RENDER_HEALTH_URL` if the health URL differs.
 Paid Render plans avoid sleep entirely.
