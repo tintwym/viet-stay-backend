@@ -26,6 +26,9 @@ public class ApiController {
     private final StripeIntentService stripeIntentService;
     private final GeminiFaqAssistant faqAssistant;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private AdminStore adminStore;
+
     public ApiController(
         AppService appService,
         MemberService memberService,
@@ -47,13 +50,13 @@ public class ApiController {
 
     @GetMapping("/tours")
     public List<Tour> tours() {
-        return appService.tours();
+        return AdminRules.publicList(adminStore, appService.tours(), t -> "tour:" + t.slug());
     }
 
     @GetMapping("/tours/{slug}")
     public Tour tour(@PathVariable String slug) {
         Tour tour = appService.getTour(slug);
-        if (tour == null) {
+        if (tour == null || !AdminRules.visible(adminStore, "tour:" + slug)) {
             throw new ApiException(404, "Tour not found");
         }
         return tour;
@@ -89,15 +92,15 @@ public class ApiController {
         @RequestParam(required = false) String checkOut,
         @RequestParam(required = false) String stayType
     ) {
-        return appService.publicHomestays(
+        return AdminRules.publicList(adminStore, appService.publicHomestays(
             guests, minPrice, maxPrice, neighborhood, tag, q, checkIn, checkOut, stayType
-        );
+        ), h -> "homestay:" + h.slug());
     }
 
     @GetMapping("/homestays/{slug}")
     public Homestay homestay(@PathVariable String slug) {
         Homestay stay = appService.publicHomestay(slug);
-        if (stay == null) {
+        if (stay == null || !AdminRules.visible(adminStore, "homestay:" + slug)) {
             throw new ApiException(404, "Homestay not found");
         }
         return stay;
@@ -105,13 +108,13 @@ public class ApiController {
 
     @GetMapping("/packages")
     public List<TravelPackage> packages() {
-        return appService.packages();
+        return AdminRules.publicList(adminStore, appService.packages(), p -> "package:" + p.slug());
     }
 
     @GetMapping("/packages/{slug}")
     public TravelPackage travelPackage(@PathVariable String slug) {
         TravelPackage pkg = appService.getPackage(slug);
-        if (pkg == null) {
+        if (pkg == null || !AdminRules.visible(adminStore, "package:" + slug)) {
             throw new ApiException(404, "Package not found");
         }
         return pkg;
@@ -129,7 +132,7 @@ public class ApiController {
 
     @GetMapping("/booking-targets")
     public List<BookingTarget> bookingTargets() {
-        return appService.bookingTargets();
+        return appService.bookingTargets().stream().filter(t -> AdminRules.visible(adminStore, t.value())).toList();
     }
 
     @PostMapping("/bookings")
@@ -346,7 +349,7 @@ public class ApiController {
         @PathVariable String id
     ) {
         GuestUserRecord user = requireGuest(http, authorization);
-        return appService.cancelBookingForUser(user.id(), id);
+        return memberService.cancelBookingForUser(user.id(), id);
     }
 
     @PostMapping("/me/bookings/{id}/deposit-checkout")
@@ -529,22 +532,22 @@ public class ApiController {
     }
 
     @GetMapping("/me/promos")
-    public List<GuestPromoClaim> myPromos(
+    public List<Map<String, Object>> myPromos(
         @RequestHeader(value = "Authorization", required = false) String authorization,
         HttpServletRequest http
     ) {
         GuestUserRecord user = requireGuest(http, authorization);
-        return appService.accounts().listPromoClaims(user.id());
+        return appService.accounts().listPromoClaims(user.id()).stream().map(appService.accounts()::promoClaimView).toList();
     }
 
     @PostMapping("/me/promos")
-    public GuestPromoClaim claimPromo(
+    public Map<String, Object> claimPromo(
         @RequestHeader(value = "Authorization", required = false) String authorization,
         HttpServletRequest http,
         @Valid @RequestBody ClaimPromoRequest body
     ) {
         GuestUserRecord user = requireGuest(http, authorization);
-        return appService.accounts().claimPromo(user.id(), body.code());
+        return appService.accounts().promoClaimView(appService.accounts().claimPromo(user.id(), body.code()));
     }
 
     @GetMapping("/me/price-alerts")
@@ -898,6 +901,7 @@ public class ApiController {
     ) {
         appService.requireAdminMutation(authorization);
         appService.deleteBooking(id);
+        appService.recordAudit(appService.requireAdmin(authorization), "booking.delete", "booking", id);
         mmqrService.deleteForBooking(id);
         return Map.of("ok", true);
     }
@@ -959,7 +963,9 @@ public class ApiController {
         @Valid @RequestBody RedemptionStatusRequest request
     ) {
         appService.requireAdminMutation(authorization);
-        return appService.accounts().updateRedemption(id, request.status(), request.discountUsd());
+        Redemption updated = appService.accounts().updateRedemption(id, request.status(), request.discountUsd());
+        appService.recordAudit(appService.requireAdmin(authorization), "redemption.update", "redemption", id, request.status());
+        return updated;
     }
 
     @GetMapping("/admin/promos")
@@ -1182,7 +1188,9 @@ public class ApiController {
         @Valid @RequestBody AdminUserCreateRequest request
     ) {
         appService.requireAdminOwner(authorization);
-        return appService.accounts().createAdminUser(request);
+        AdminUserPublic created = appService.accounts().createAdminUser(request);
+        appService.recordAudit(appService.requireAdmin(authorization), "admin.create", "admin", created.id(), created.email() + " " + created.role());
+        return created;
     }
 
     @PutMapping("/admin/catalog/tours/{slug}")
@@ -1457,7 +1465,7 @@ public class ApiController {
         return clientKey(http);
     }
 
-    private static String clientKey(HttpServletRequest http) {
+    static String clientKey(HttpServletRequest http) {
         if ("true".equalsIgnoreCase(Env.get("TRUST_PROXY", "false"))) {
             String forwarded = http.getHeader("X-Forwarded-For");
             if (forwarded != null && !forwarded.isBlank()) {

@@ -23,22 +23,52 @@ final class CatalogVi {
     private static final Map<String, ViTriple> PACKAGE_VI = packageVi();
 
     static List<Tour> applyTours(List<Tour> seed) {
-        return seed.stream().map(CatalogVi::applyTour).toList();
+        return seed.stream().map(tour -> applyTour(tour, null)).toList();
     }
 
     static List<Homestay> applyHomestays(List<Homestay> seed) {
-        return seed.stream().map(CatalogVi::applyHomestay).toList();
+        return seed.stream().map(stay -> applyHomestay(stay, null)).toList();
     }
 
     static List<TravelPackage> applyPackages(List<TravelPackage> seed) {
-        return seed.stream().map(CatalogVi::applyPackage).toList();
+        return seed.stream().map(pkg -> applyPackage(pkg, null)).toList();
     }
 
-    private static Tour applyTour(Tour tour) {
+    /** Fills built-in copy on possibly edited listings without overwriting staff changes. */
+    static List<Tour> mergeTours(List<Tour> tours, List<Tour> seeds) {
+        Map<String, Tour> bySlug = index(seeds, Tour::slug);
+        return tours.stream().map(tour -> applyTour(tour, bySlug.get(tour.slug()))).toList();
+    }
+
+    static List<Homestay> mergeHomestays(List<Homestay> stays, List<Homestay> seeds) {
+        Map<String, Homestay> bySlug = index(seeds, Homestay::slug);
+        return stays.stream().map(stay -> applyHomestay(stay, bySlug.get(stay.slug()))).toList();
+    }
+
+    static List<TravelPackage> mergePackages(List<TravelPackage> packages, List<TravelPackage> seeds) {
+        Map<String, TravelPackage> bySlug = index(seeds, TravelPackage::slug);
+        return packages.stream().map(pkg -> applyPackage(pkg, bySlug.get(pkg.slug()))).toList();
+    }
+
+    private static <T> Map<String, T> index(List<T> items, java.util.function.Function<T, String> slug) {
+        Map<String, T> out = new HashMap<>();
+        items.forEach(item -> out.put(slug.apply(item), item));
+        return out;
+    }
+
+    private static Tour applyTour(Tour tour, Tour seed) {
         TourMeta meta = TOUR_META.get(tour.slug());
-        LocalizedString title = meta == null ? tour.title() : withVi(tour.title(), meta.vi().title(), null, null);
-        LocalizedString region = meta == null ? tour.region() : withVi(tour.region(), null, meta.vi().region(), null);
-        LocalizedString summary = meta == null ? tour.summary() : withVi(tour.summary(), null, null, meta.vi().summary());
+        LocalizedString title = meta == null ? tour.title() : withVi(tour.title(), seed == null ? null : seed.title(), meta.vi().title());
+        LocalizedString region = meta == null ? tour.region() : withVi(tour.region(), seed == null ? null : seed.region(), meta.vi().region());
+        LocalizedString summary = meta == null ? tour.summary() : withVi(tour.summary(), seed == null ? null : seed.summary(), meta.vi().summary());
+        String baseCity = tour.baseCity();
+        LocalizedString seasonNote;
+        if (meta == null) {
+            seasonNote = CatalogViDetails.fill(tour.seasonNote());
+        } else {
+            if (seed == null || baseCity == null || baseCity.isBlank()) baseCity = meta.baseCity();
+            seasonNote = seed == null ? meta.seasonNote() : keepOrBuiltIn(tour.seasonNote(), meta.seasonNote());
+        }
         return new Tour(
             tour.slug(),
             title,
@@ -50,20 +80,21 @@ final class CatalogVi {
             CatalogViDetails.fill(tour.imageAlt()),
             CatalogViDetails.fillAll(tour.inclusions()),
             CatalogViDetails.fillDays(tour.itinerary()),
-            meta == null ? tour.baseCity() : meta.baseCity(),
-            meta == null ? CatalogViDetails.fill(tour.seasonNote()) : meta.seasonNote()
+            baseCity,
+            seasonNote
         );
     }
 
-    private static Homestay applyHomestay(Homestay stay) {
+    private static Homestay applyHomestay(Homestay stay, Homestay seed) {
         HomestayVi vi = HOMESTAY_VI.get(stay.slug());
         LocalizedString grab = grabTip(stay.slug());
+        if (grab != null && seed != null) grab = keepOrBuiltIn(stay.grabTip(), grab);
         return new Homestay(
             stay.slug(),
-            vi != null ? withVi(stay.title(), vi.title(), null, null) : stay.title(),
-            vi != null ? withVi(stay.city(), null, vi.city(), null) : stay.city(),
-            vi != null ? withVi(stay.neighborhood(), null, vi.neighborhood(), null) : stay.neighborhood(),
-            vi != null ? withVi(stay.summary(), null, null, vi.summary()) : stay.summary(),
+            vi != null ? withVi(stay.title(), seed == null ? null : seed.title(), vi.title()) : stay.title(),
+            vi != null ? withVi(stay.city(), seed == null ? null : seed.city(), vi.city()) : stay.city(),
+            vi != null ? withVi(stay.neighborhood(), seed == null ? null : seed.neighborhood(), vi.neighborhood()) : stay.neighborhood(),
+            vi != null ? withVi(stay.summary(), seed == null ? null : seed.summary(), vi.summary()) : stay.summary(),
             stay.nightsHint(),
             stay.priceFromUsd(),
             stay.maxGuests(),
@@ -87,13 +118,13 @@ final class CatalogVi {
         );
     }
 
-    private static TravelPackage applyPackage(TravelPackage pkg) {
+    private static TravelPackage applyPackage(TravelPackage pkg, TravelPackage seed) {
         ViTriple vi = PACKAGE_VI.get(pkg.slug());
         return new TravelPackage(
             pkg.slug(),
-            vi != null ? withVi(pkg.title(), vi.title(), null, null) : pkg.title(),
-            vi != null ? withVi(pkg.region(), null, vi.region(), null) : pkg.region(),
-            vi != null ? withVi(pkg.summary(), null, null, vi.summary()) : pkg.summary(),
+            vi != null ? withVi(pkg.title(), seed == null ? null : seed.title(), vi.title()) : pkg.title(),
+            vi != null ? withVi(pkg.region(), seed == null ? null : seed.region(), vi.region()) : pkg.region(),
+            vi != null ? withVi(pkg.summary(), seed == null ? null : seed.summary(), vi.summary()) : pkg.summary(),
             CatalogViDetails.fill(pkg.pullQuote()),
             pkg.nightsHint(),
             pkg.daysHint(),
@@ -107,15 +138,28 @@ final class CatalogVi {
         );
     }
 
-    private static LocalizedString withVi(LocalizedString base, String titleVi, String regionVi, String summaryVi) {
+    private static LocalizedString withVi(LocalizedString base, LocalizedString seed, String vi) {
         if (base.vi() != null && !base.vi().isBlank()) {
             return base;
         }
-        String vi = summaryVi != null ? summaryVi : regionVi != null ? regionVi : titleVi;
+        // Built-in translations only fit the original English text.
+        if (seed != null && !sameEnglish(base, seed)) {
+            return base;
+        }
         if (vi == null || vi.isBlank()) {
             return base;
         }
         return new LocalizedString(base.en(), base.my(), vi);
+    }
+
+    private static LocalizedString keepOrBuiltIn(LocalizedString value, LocalizedString builtIn) {
+        if (value == null || value.en() == null || value.en().isBlank()) return builtIn;
+        if (builtIn != null && sameEnglish(value, builtIn) && (value.vi() == null || value.vi().isBlank())) return builtIn;
+        return CatalogViDetails.fill(value);
+    }
+
+    private static boolean sameEnglish(LocalizedString a, LocalizedString b) {
+        return a.en() != null && b.en() != null && a.en().trim().equals(b.en().trim());
     }
 
     private static LocalizedString season(String en, String my, String vi) {

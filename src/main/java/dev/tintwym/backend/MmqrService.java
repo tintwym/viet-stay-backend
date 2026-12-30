@@ -84,7 +84,11 @@ public class MmqrService {
                 return current;
             }
             MmqrSettings settings = settings();
-            if (!configured(settings)) return current;
+            if (!configured(settings)) {
+                if (!stripeDepositService.cardCheckoutEnabled()) return current;
+                appService.ensureBookingGuestShare(current.id());
+                return appService.bookingById(current.id());
+            }
             MmqrPayment existing = load(paymentId(current.id()), MmqrPayment.class);
             if (existing == null) {
                 long suggested = suggestedMmk(current, settings);
@@ -230,7 +234,7 @@ public class MmqrService {
                 throw new ApiException(400, "MMQR payment is not available for this booking");
             }
             assertOpen(booking);
-            stripeDepositService.assertDepositPayable(booking);
+            appService.assertDepositPayable(booking);
             if ("review".equals(payment.status()) || "paid".equals(payment.status())) {
                 throw new ApiException(409, "Your payment proof is already under review");
             }
@@ -312,7 +316,8 @@ public class MmqrService {
     }
 
     private static boolean configured(MmqrSettings settings) {
-        return settings.enabled()
+        return StripeDepositService.manualPaymentsEnabled()
+            && settings.enabled()
             && !trim(settings.merchantName()).isEmpty()
             && !trim(settings.qrImage()).isEmpty();
     }

@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,8 +42,39 @@ class MmqrFlowIntegrationTest {
     void setUp() {
         System.setProperty("ADMIN_PASSWORD", "p3-smoke-admin");
         System.setProperty("TRUST_PROXY", "true");
+        System.setProperty("MANUAL_PAYMENTS_ENABLED", "true");
         rateLimiter.clear();
         mockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+    }
+
+    @AfterEach
+    void tearDown() {
+        System.clearProperty("MANUAL_PAYMENTS_ENABLED");
+        System.clearProperty("DEPOSIT_INSTRUCTIONS_EN");
+    }
+
+    @Test
+    void manualPaymentsAreOffByDefault() throws Exception {
+        System.clearProperty("MANUAL_PAYMENTS_ENABLED");
+        System.setProperty("DEPOSIT_INSTRUCTIONS_EN", "Bank transfer");
+        String admin = "Bearer " + read(json(post("/api/admin/login"), "{\"password\":\"p3-smoke-admin\"}"), "$.token");
+        mockMvc.perform(json(put("/api/admin/mmqr/settings").header("Authorization", admin), """
+            {"enabled":true,"merchantName":"An Viet","qrImage":"%s","walletLabel":"KBZPay",
+             "walletPhone":"09123456789","mmkPerUsd":4000}
+            """.formatted(PNG))).andExpect(status().isOk());
+        String bookingId = read(json(post("/api/bookings").header("X-Forwarded-For", "mmqr-off"), """
+            {"name":"Card Guest","email":"card@example.com","interest":"homestay",
+             "selection":"homestay:my-khe-beach-loft","checkIn":"2028-08-10","checkOut":"2028-08-12","guests":2}
+            """), "$.inquiry.id");
+        mockMvc.perform(json(patch("/api/admin/bookings/{id}", bookingId).header("Authorization", admin),
+            "{\"status\":\"new\",\"depositRequested\":true}")).andExpect(status().isOk());
+        String token = read(json(post("/api/admin/bookings/{id}/guest-share", bookingId).header("Authorization", admin), "{}"), "$.token");
+        mockMvc.perform(get("/api/share/quote/{token}/mmqr", token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.available").value(false));
+        mockMvc.perform(get("/api/share/quote/{token}", token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.depositInstructions.en").value(""));
     }
 
     @Test

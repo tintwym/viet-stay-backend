@@ -20,6 +20,13 @@ public class InquiryNotifier {
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private AdminStore adminStore;
+
+    private boolean on(String key) {
+        return adminStore == null || AdminStore.bool(adminStore.settings(), key, true);
+    }
+
     public InquiryNotifier(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
     }
@@ -38,10 +45,25 @@ public class InquiryNotifier {
             String subject = "confirmed".equals(status)
                 ? "Your trip is confirmed — An Việt"
                 : "Update on your inquiry — An Việt";
-            if (emailReady() && inquiry.email() != null && !inquiry.email().isBlank()) {
+            if ("confirmed".equals(status) && adminStore != null) {
+                Map<String, Object> custom = AdminStore.obj(AdminStore.obj(adminStore.settings(), "emailTemplates"), "confirmation");
+                if (!custom.isEmpty()) {
+                    String[] rendered = AdminRules.template(adminStore, "confirmation", Map.of(
+                        "name", inquiry.name(),
+                        "service", selectionLabel == null ? "your trip" : selectionLabel,
+                        "start", inquiry.checkIn(),
+                        "end", inquiry.checkOut(),
+                        "guests", String.valueOf(inquiry.guests()),
+                        "reference", inquiry.confirmationNumber() == null ? inquiry.id() : inquiry.confirmationNumber()
+                    ));
+                    subject = rendered[0];
+                    guestBody = rendered[1] + "\n" + guestLinks(inquiry);
+                }
+            }
+            if (emailReady() && on("notifyGuestEmail") && inquiry.email() != null && !inquiry.email().isBlank()) {
                 sendEmail(inquiry.email().trim(), subject, guestBody, null);
             }
-            if (telegramReady()) {
+            if (telegramReady() && on("notifyTelegram")) {
                 sendTelegram(teamStatusSummary(inquiry, selectionLabel, status));
             }
         });
@@ -53,15 +75,15 @@ public class InquiryNotifier {
         }
         Thread.ofVirtual().name("inquiry-notify-" + inquiry.id()).start(() -> {
             String summary = teamSummary(inquiry, selectionLabel);
-            if (telegramReady()) {
+            if (telegramReady() && on("notifyTelegram")) {
                 sendTelegram(summary);
             }
             if (emailReady()) {
                 String teamInbox = Env.get("NOTIFY_EMAIL_TO").trim();
-                if (!teamInbox.isBlank()) {
+                if (!teamInbox.isBlank() && on("notifyTeamEmail")) {
                     sendEmail(teamInbox, "New inquiry — " + inquiry.name(), summary, inquiry.email());
                 }
-                sendEmail(inquiry.email(), "We received your inquiry — An Việt", guestReply(inquiry, selectionLabel), null);
+                if (on("notifyGuestEmail")) sendEmail(inquiry.email(), "We received your inquiry — An Việt", guestReply(inquiry, selectionLabel), null);
             }
         });
     }
@@ -77,14 +99,14 @@ public class InquiryNotifier {
                     + (selectionLabel == null ? "" : " (" + selectionLabel + ")") + "\n"
                     + "From: " + inquiry.name() + " <" + inquiry.email() + ">\n\n"
                     + message.body();
-                if (telegramReady()) {
+                if (telegramReady() && on("notifyTelegram")) {
                     sendTelegram(summary);
                 }
                 String teamInbox = Env.get("NOTIFY_EMAIL_TO").trim();
-                if (emailReady() && !teamInbox.isBlank()) {
+                if (emailReady() && on("notifyTeamEmail") && !teamInbox.isBlank()) {
                     sendEmail(teamInbox, "Guest message — " + inquiry.name(), summary, inquiry.email());
                 }
-            } else if ("admin".equals(message.sender()) && emailReady()
+            } else if ("admin".equals(message.sender()) && emailReady() && on("notifyGuestEmail")
                 && inquiry.email() != null && !inquiry.email().isBlank()) {
                 String body = """
                     Hi %s,
@@ -134,14 +156,12 @@ public class InquiryNotifier {
         return raw.replaceAll("/+$", "");
     }
 
-    private String guestStatusMail(BookingInquiry inquiry, String selectionLabel, String status) {
+    /** Account and quote links plus host notes, included in every guest status email. */
+    private String guestLinks(BookingInquiry inquiry) {
         String accountLink = guestSiteUrl() + "/account#trips";
         String quoteLink = inquiry.guestShareToken() != null && !inquiry.guestShareToken().isBlank()
             ? guestSiteUrl() + "/share/quote/" + inquiry.guestShareToken().trim()
             : null;
-        String statusLine = "confirmed".equals(status)
-            ? "Your dates are confirmed."
-            : "We replied to your inquiry — check your trip details below.";
         StringBuilder links = new StringBuilder().append("\nYour account: ").append(accountLink).append('\n');
         if (quoteLink != null) {
             links.append("Trip quote: ").append(quoteLink).append('\n');
@@ -149,6 +169,14 @@ public class InquiryNotifier {
         if (inquiry.hostItineraryNotes() != null && !inquiry.hostItineraryNotes().isBlank()) {
             links.append("\nHost notes:\n").append(inquiry.hostItineraryNotes().trim()).append('\n');
         }
+        return links.toString();
+    }
+
+    private String guestStatusMail(BookingInquiry inquiry, String selectionLabel, String status) {
+        String statusLine = "confirmed".equals(status)
+            ? "Your dates are confirmed."
+            : "We replied to your inquiry — check your trip details below.";
+        String links = guestLinks(inquiry);
         return """
             Hi %s,
 
@@ -166,7 +194,7 @@ public class InquiryNotifier {
             inquiry.checkIn(),
             inquiry.checkOut(),
             inquiry.guests() == null ? 1 : inquiry.guests(),
-            links.toString()
+            links
         );
     }
 
@@ -206,6 +234,15 @@ public class InquiryNotifier {
         post(url, Map.of("chat_id", Env.get("TELEGRAM_CHAT_ID").trim(), "text", text), null, "telegram");
     }
 
+    boolean emailConfigured() {
+        return emailReady();
+    }
+
+    /** Returns true when the provider accepted the email. */
+    boolean deliver(String to, String subject, String text) {
+        return emailReady() && sendEmail(to, subject, text, null);
+    }
+
     public void sendGuestMail(String to, String subject, String text) {
         if (!emailReady()) {
             throw new ApiException(503, "Email is not configured");
@@ -213,7 +250,7 @@ public class InquiryNotifier {
         sendEmail(to, subject, text, null);
     }
 
-    private void sendEmail(String to, String subject, String text, String replyTo) {
+    private boolean sendEmail(String to, String subject, String text, String replyTo) {
         Map<String, Object> body = new java.util.HashMap<>(Map.of(
             "from", Env.get("NOTIFY_EMAIL_FROM").trim(),
             "to", List.of(to),
@@ -221,10 +258,10 @@ public class InquiryNotifier {
             "text", text
         ));
         if (replyTo != null) body.put("reply_to", replyTo);
-        post("https://api.resend.com/emails", body, "Bearer " + Env.get("RESEND_API_KEY").trim(), "email");
+        return post("https://api.resend.com/emails", body, "Bearer " + Env.get("RESEND_API_KEY").trim(), "email");
     }
 
-    private void post(String url, Map<String, ?> body, String authorization, String channel) {
+    private boolean post(String url, Map<String, ?> body, String authorization, String channel) {
         try {
             HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofSeconds(15))
@@ -234,9 +271,12 @@ public class InquiryNotifier {
             HttpResponse<String> response = httpClient.send(request.build(), HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() >= 300) {
                 System.err.println("[notify] " + channel + " failed: HTTP " + response.statusCode());
+                return false;
             }
+            return true;
         } catch (Exception exception) {
             System.err.println("[notify] " + channel + " failed: " + exception.getMessage());
+            return false;
         }
     }
 }

@@ -9,6 +9,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.lang.Nullable;
@@ -389,6 +390,26 @@ public class DatabaseStore {
                 statement.executeUpdate("""
                     CREATE INDEX IF NOT EXISTS idx_mmqr_records_kind ON mmqr_records (kind, updated_at DESC)
                     """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS admin_records (
+                      collection TEXT NOT NULL,
+                      id TEXT NOT NULL,
+                      payload JSONB NOT NULL,
+                      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                      PRIMARY KEY (collection, id)
+                    )
+                    """);
+                statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS admin_files (
+                      id TEXT PRIMARY KEY,
+                      name TEXT NOT NULL,
+                      content_type TEXT NOT NULL,
+                      is_public BOOLEAN NOT NULL DEFAULT FALSE,
+                      module TEXT NOT NULL DEFAULT '',
+                      content BYTEA NOT NULL,
+                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """);
                 // Overlap lookup indexes. ISO yyyy-MM-dd text is immutable; ::date / to_date are not.
                 statement.executeUpdate("DROP INDEX IF EXISTS idx_bookings_confirmed_selection_dates");
                 statement.executeUpdate("DROP INDEX IF EXISTS idx_calendar_blocks_slug_range");
@@ -467,7 +488,7 @@ public class DatabaseStore {
     public List<BookingInquiry> listBookings() {
         if (!ready) return List.of();
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
-            "SELECT payload::text FROM bookings ORDER BY created_at DESC LIMIT 300"
+            "SELECT payload::text FROM bookings ORDER BY created_at DESC LIMIT 2000"
         ); ResultSet resultSet = statement.executeQuery()) {
             List<BookingInquiry> items = new java.util.ArrayList<>();
             while (resultSet.next()) {
@@ -1617,7 +1638,7 @@ public class DatabaseStore {
 
     public List<AdminAuditEntry> listAuditEntries(int limit) {
         if (!ready) return List.of();
-        int cap = Math.min(Math.max(limit, 1), 200);
+        int cap = Math.min(Math.max(limit, 1), 1000);
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
             "SELECT payload::text FROM admin_audit_log ORDER BY created_at DESC LIMIT ?"
         )) {
@@ -2292,6 +2313,125 @@ public class DatabaseStore {
         } catch (Exception exception) {
             System.err.println("[db] mmqr delete failed: " + exception.getMessage());
         }
+    }
+
+    // ------------------------------------------------------------ admin workspace
+
+    record AdminRecordRow(String collection, String id, Map<String, Object> payload) {}
+
+    record AdminFileRow(String id, String name, String contentType, boolean isPublic, String module, byte[] content) {}
+
+    private static final com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>> MAP_TYPE =
+        new com.fasterxml.jackson.core.type.TypeReference<>() {};
+
+    List<AdminRecordRow> listAdminRecords() {
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT collection, id, payload::text FROM admin_records ORDER BY updated_at"
+        ); ResultSet rs = statement.executeQuery()) {
+            List<AdminRecordRow> rows = new java.util.ArrayList<>();
+            while (rs.next()) {
+                rows.add(new AdminRecordRow(rs.getString(1), rs.getString(2), objectMapper.readValue(rs.getString(3), MAP_TYPE)));
+            }
+            return rows;
+        } catch (Exception exception) {
+            System.err.println("[db] admin records load failed: " + exception.getMessage());
+            throw new ApiException(503, "Could not load admin data. Please try again.");
+        }
+    }
+
+    void saveAdminRecords(List<AdminRecordRow> rows, boolean replaceAll, List<String> keep) {
+        try (Connection connection = openConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                if (replaceAll) {
+                    try (PreparedStatement clear = connection.prepareStatement(
+                        "DELETE FROM admin_records WHERE NOT (collection = ANY (?))"
+                    )) {
+                        clear.setArray(1, connection.createArrayOf("text", keep.toArray()));
+                        clear.executeUpdate();
+                    }
+                }
+                try (PreparedStatement statement = connection.prepareStatement("""
+                    INSERT INTO admin_records (collection, id, payload, updated_at)
+                    VALUES (?, ?, CAST(? AS jsonb), NOW())
+                    ON CONFLICT (collection, id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()
+                    """)) {
+                    for (AdminRecordRow row : rows) {
+                        statement.setString(1, row.collection());
+                        statement.setString(2, row.id());
+                        statement.setString(3, objectMapper.writeValueAsString(row.payload()));
+                        statement.addBatch();
+                    }
+                    statement.executeBatch();
+                }
+                connection.commit();
+            } catch (Exception exception) {
+                connection.rollback();
+                throw exception;
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] admin records save failed: " + exception.getMessage());
+            throw new ApiException(503, "Could not save changes. Please try again.");
+        }
+    }
+
+    void deleteAdminRecord(String collection, String id) {
+        executeAdmin("DELETE FROM admin_records WHERE collection = ? AND id = ?", collection, id);
+    }
+
+    void deleteAdminUser(String id) {
+        executeAdmin("DELETE FROM admin_sessions WHERE admin_id = ?", id);
+        executeAdmin("DELETE FROM admin_users WHERE id = ?", id);
+    }
+
+    void deleteAdminSessionsFor(String adminId) {
+        executeAdmin("DELETE FROM admin_sessions WHERE admin_id = ?", adminId);
+    }
+
+    private void executeAdmin(String sql, String... args) {
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+            for (int i = 0; i < args.length; i++) statement.setString(i + 1, args[i]);
+            statement.executeUpdate();
+        } catch (Exception exception) {
+            System.err.println("[db] admin delete failed: " + exception.getMessage());
+            throw new ApiException(503, "Could not save changes. Please try again.");
+        }
+    }
+
+    void saveAdminFile(AdminFileRow file) {
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "INSERT INTO admin_files (id, name, content_type, is_public, module, content) VALUES (?, ?, ?, ?, ?, ?)"
+        )) {
+            statement.setString(1, file.id());
+            statement.setString(2, file.name());
+            statement.setString(3, file.contentType());
+            statement.setBoolean(4, file.isPublic());
+            statement.setString(5, file.module());
+            statement.setBytes(6, file.content());
+            statement.executeUpdate();
+        } catch (Exception exception) {
+            System.err.println("[db] file save failed: " + exception.getMessage());
+            throw new ApiException(503, "Could not save the file. Please try again.");
+        }
+    }
+
+    @Nullable AdminFileRow findAdminFile(String id) {
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT id, name, content_type, is_public, module, content FROM admin_files WHERE id = ?"
+        )) {
+            statement.setString(1, id);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) return null;
+                return new AdminFileRow(rs.getString(1), rs.getString(2), rs.getString(3), rs.getBoolean(4), rs.getString(5), rs.getBytes(6));
+            }
+        } catch (Exception exception) {
+            System.err.println("[db] file load failed: " + exception.getMessage());
+            throw new ApiException(503, "Could not load the file. Please try again.");
+        }
+    }
+
+    void deleteAdminFile(String id) {
+        executeAdmin("DELETE FROM admin_files WHERE id = ?", id);
     }
 
     private Connection openConnection() throws Exception {

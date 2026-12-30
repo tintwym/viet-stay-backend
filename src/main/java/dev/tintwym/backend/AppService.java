@@ -53,6 +53,9 @@ public class AppService {
     private final StripeDepositService stripeDepositService;
     private final SecureRandom secureRandom = new SecureRandom();
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private AdminStore adminStore;
+
     public AppService(
         DatabaseStore databaseStore,
         GeminiTripPlanner geminiTripPlanner,
@@ -831,6 +834,7 @@ public class AppService {
         } else if (selection != null && bookingTargets().stream().noneMatch(target -> target.value().equals(selection))) {
             throw new ApiException(400, "Unknown selection");
         }
+        AdminRules.checkBookingRules(adminStore, request, selection);
         if (selection != null && selection.startsWith("homestay:")) {
             String slug = selection.substring("homestay:".length());
             if (overlapsBooked(slug, request.checkIn(), request.checkOut())) {
@@ -846,18 +850,19 @@ public class AppService {
             if (!packageInquiryOpen(pkg)) {
                 throw new ApiException(409, "This package is not open for inquiries");
             }
+            assertPackageScheduleOpen(selection, request.checkIn(), request.guests());
             for (PackageItem item : pkg.items()) {
                 if ("homestay".equals(item.kind()) && overlapsBooked(item.slug(), request.checkIn(), request.checkOut())) {
                     throw new ApiException(409, "Those dates are already booked for a stay in this package");
                 }
                 if ("tour".equals(item.kind())) {
-                    assertTourDepartureCapacity(item.slug(), request.checkIn(), request.guests());
+                    assertTourDepartureCapacity(item.slug(), request.checkIn(), request.guests(), true);
                 }
             }
         }
         if (selection != null && selection.startsWith("tour:")) {
             String slug = selection.substring("tour:".length());
-            assertTourDepartureCapacity(slug, request.checkIn(), request.guests());
+            assertTourDepartureCapacity(slug, request.checkIn(), request.guests(), true);
         }
 
         GuestUserRecord guest = optionalGuest(authorization, cookieToken);
@@ -879,6 +884,18 @@ public class AppService {
             if (byEmail != null) userId = byEmail.id();
         }
 
+        String promoCode = trimToNull(request.promoCode());
+        int promoDiscount = 0;
+        if (promoCode != null) {
+            // Validate the promo before a points redemption is consumed.
+            if (guest == null) throw new ApiException(401, "Login required to use a promo code");
+            PromoCode promo = accountService.usablePromo(promoCode);
+            accountService.checkPromoEligible(promo, guest.id());
+            promoDiscount = promoDiscountFor(promo, guest.id(), selection, request.checkIn(), request.checkOut(), request.guests());
+            if (selection == null && "percent".equals(AdminStore.str(adminStore.get("promos", promo.id()), "type"))) {
+                throw new ApiException(400, "This promo code needs a tour, stay, or package to be selected");
+            }
+        }
         Redemption redemption = null;
         Integer discountUsd = null;
         String redemptionId = trimToNull(request.redemptionId());
@@ -887,11 +904,9 @@ public class AppService {
             redemption = accountService.attachRedemptionToBooking(redemptionId, userId, id);
             discountUsd = redemption.discountUsd();
         }
-        String promoCode = trimToNull(request.promoCode());
         if (promoCode != null) {
-            if (guest == null) throw new ApiException(401, "Login required to use a promo code");
-            GuestPromoClaim claim = accountService.promoClaimForBooking(guest.id(), promoCode);
-            discountUsd = discountUsd == null ? claim.discountUsd() : Math.max(discountUsd, claim.discountUsd());
+            accountService.promoClaimForBooking(guest.id(), promoCode);
+            discountUsd = discountUsd == null ? promoDiscount : Math.max(discountUsd, promoDiscount);
         }
 
         BookingInquiry inquiry = new BookingInquiry(
@@ -935,6 +950,13 @@ public class AppService {
             throw new ApiException(503, "Could not save inquiry. Please try again.");
         }
         inquiryNotifier.notifyNewInquiry(inquiry, selectionLabel(selection));
+        if (selection != null && AdminStore.bool(adminStore.settings(), "autoConfirm", false)) {
+            try {
+                return updateBookingStatus(AdminRules.SYSTEM, id, "confirmed", null, null, null, null, null, null, null);
+            } catch (ApiException exception) {
+                return inquiry;
+            }
+        }
         return inquiry;
     }
 
@@ -965,7 +987,7 @@ public class AppService {
     }
 
     public List<AdminAuditEntry> auditLog(int limit) {
-        int cap = Math.min(Math.max(limit, 1), 200);
+        int cap = Math.min(Math.max(limit, 1), 1000);
         if (databaseStore.isReady()) {
             List<AdminAuditEntry> db = databaseStore.listAuditEntries(cap);
             if (!db.isEmpty()) {
@@ -1026,6 +1048,8 @@ public class AppService {
         String id = "bk_" + Instant.now().toEpochMilli() + "_"
             + Integer.toHexString(ThreadLocalRandom.current().nextInt(0x1000, 0xffff));
         String selection = blankToNull(request.selection());
+        validateDateRange(request.checkIn().trim(), request.checkOut().trim());
+        GuestUserRecord linked = accountService.findUserByEmail(request.email().trim().toLowerCase(Locale.ROOT));
         BookingInquiry inquiry = new BookingInquiry(
             id,
             request.name().trim(),
@@ -1040,7 +1064,7 @@ public class AppService {
             now,
             "new",
             now,
-            null,
+            linked == null ? null : linked.id(),
             null,
             null,
             null,
@@ -1061,6 +1085,8 @@ public class AppService {
             blankToNull(request.guideId()),
             blankToNull(request.vehicleId())
         );
+        String tourSlug = tourSlugFromBooking(inquiry);
+        if (tourSlug != null) assertTourDepartureCapacity(tourSlug, inquiry.checkIn(), inquiry.guests(), false);
         bookings.add(0, inquiry);
         if (databaseStore.isReady() && !databaseStore.saveBooking(inquiry)) {
             bookings.removeIf(item -> item.id().equals(inquiry.id()));
@@ -1165,6 +1191,7 @@ public class AppService {
             }
         }
         BookingInquiry finalUpdated = updated;
+        pinDepositPaidAt(current, finalUpdated);
         bookings.replaceAll(item -> item.id().equals(id) ? finalUpdated : item);
         if (databaseStore.isReady() && !databaseStore.updateBooking(finalUpdated)) {
             throw new ApiException(503, "Could not update booking. Please try again.");
@@ -1174,6 +1201,9 @@ public class AppService {
             recordAudit(actor, "booking.status", "booking", id, prevStatus + "→" + next);
         }
         String finalStatus = finalUpdated.statusOrNew();
+        if (!finalStatus.equals(prevStatus) && "confirmed".equals(prevStatus) && "canceled".equals(finalStatus)) {
+            accountService.reversePointsForCanceledBooking(current);
+        }
         if (!finalStatus.equals(prevStatus) && ("replied".equals(finalStatus) || "confirmed".equals(finalStatus))) {
             inquiryNotifier.notifyGuestStatusChange(finalUpdated, selectionLabel(finalUpdated.selection()), finalStatus);
         }
@@ -1522,12 +1552,14 @@ public class AppService {
     }
 
     public void checkLoginRate(String clientKey) {
-        rateLimiter.check("login:" + clientKey, 10, 15 * 60_000L);
+        int limit = (int) AdminStore.num(adminStore.settings(), "loginAttempts", 10);
+        rateLimiter.check("login:" + clientKey, Math.max(3, Math.min(50, limit)), 15 * 60_000L);
     }
 
     /** Stricter than guest login — admin surface is higher value. */
     public void checkAdminLoginRate(String clientKey) {
-        rateLimiter.check("admin-login:" + clientKey, 5, 15 * 60_000L);
+        int limit = (int) AdminStore.num(adminStore.settings(), "adminLoginAttempts", 5);
+        rateLimiter.check("admin-login:" + clientKey, Math.max(3, Math.min(20, limit)), 15 * 60_000L);
     }
 
     public Map<String, Boolean> notifyChannels() {
@@ -1830,11 +1862,16 @@ public class AppService {
         boolean depositPaid = "paid".equals(booking.depositStatusOrNone());
         boolean cancelable = "new".equals(status)
             || "replied".equals(status)
-            || ("confirmed".equals(status) && !depositPaid);
+            || ("confirmed".equals(status) && !depositPaid && !ledgerCoversDeposit(booking));
         if (!cancelable) {
             throw new ApiException(400, "confirmed".equals(status)
                 ? "Confirmed bookings with a paid deposit are canceled by our team — please message us"
                 : "Only new, replied, or unpaid confirmed inquiries can be canceled");
+        }
+        int cutoff = (int) AdminStore.num(adminStore.settings(), "cancelCutoffDays", 0);
+        if (cutoff > 0 && "confirmed".equals(status)
+            && LocalDate.now().plusDays(cutoff).toString().compareTo(booking.checkIn()) > 0) {
+            throw new ApiException(400, "Confirmed bookings can be canceled online up to " + cutoff + " days before arrival. Please message us.");
         }
         BookingInquiry canceled = booking.withStatus("canceled", Instant.now().toString());
         // Paid deposits are never auto-refunded; ops issues the refund or credit from admin.
@@ -1952,8 +1989,8 @@ public class AppService {
         @Nullable DepositCheckoutRequest body,
         @Nullable String customerId
     ) {
-        stripeDepositService.assertDepositPayable(booking);
-        if (!stripeDepositService.stripeEnabled()) {
+        assertDepositPayable(booking);
+        if (!stripeDepositService.cardCheckoutEnabled()) {
             return new DepositCheckoutResponse("", false, 0);
         }
         String base = guestSiteUrl();
@@ -2021,11 +2058,11 @@ public class AppService {
         int depositUsd = booking.depositAmountUsd() != null
             ? booking.depositAmountUsd()
             : stripeDepositService.defaultDepositUsd();
-        String depositStatus = booking.depositStatusOrNone();
+        String depositStatus = ledgerCoversDeposit(booking) ? "paid" : booking.depositStatusOrNone();
         String bookingStatus = booking.statusOrNew();
         boolean canPay = booking.isDepositRequested() && !"paid".equals(depositStatus)
             && !"closed".equals(bookingStatus) && !"canceled".equals(bookingStatus);
-        boolean stripeCheckout = canPay && stripeDepositService.stripeEnabled();
+        boolean stripeCheckout = canPay && stripeDepositService.cardCheckoutEnabled();
         LocalizedString instructions = stripeDepositService.manualDepositInstructions();
         String confirmation = "confirmed".equals(booking.statusOrNew()) ? booking.confirmationNumber() : null;
         return new PublicGuestQuote(
@@ -2083,9 +2120,97 @@ public class AppService {
     }
 
     private void replaceBooking(BookingInquiry updated) {
+        boolean newlyPaid = false;
+        if ("paid".equals(updated.depositStatusOrNone()) && adminStore != null) {
+            try {
+                if (adminStore.available() && AdminStore.str(adminStore.get("bookings", updated.id()), "depositPaidAt").isEmpty()) {
+                    BookingInquiry previous = findBooking(updated.id());
+                    if (previous != null && "paid".equals(previous.depositStatusOrNone())) pinDepositPaidAt(previous, updated);
+                    else newlyPaid = true;
+                }
+            } catch (RuntimeException exception) {
+                System.err.println("[deposit] could not read payment date for " + updated.id() + ": " + exception.getMessage());
+            }
+        }
         bookings.replaceAll(item -> item.id().equals(updated.id()) ? updated : item);
         if (databaseStore.isReady() && !databaseStore.updateBooking(updated)) {
             throw new ApiException(503, "Could not update inquiry");
+        }
+        if (newlyPaid) storeDepositPaidAt(updated.id(), Instant.now().toString());
+    }
+
+    /** Deposits paid before depositPaidAt existed keep the date the admin ledger showed for them. */
+    private void pinDepositPaidAt(BookingInquiry previous, BookingInquiry updated) {
+        if (adminStore == null || !"paid".equals(previous.depositStatusOrNone()) || !"paid".equals(updated.depositStatusOrNone())) return;
+        try {
+            if (!adminStore.available() || !AdminStore.str(adminStore.get("bookings", previous.id()), "depositPaidAt").isEmpty()) return;
+            String at = previous.updatedAt() == null || previous.updatedAt().isBlank() ? previous.createdAt() : previous.updatedAt();
+            if (at != null && !at.isBlank()) storeDepositPaidAt(previous.id(), at);
+        } catch (RuntimeException exception) {
+            System.err.println("[deposit] could not pin payment date for " + previous.id() + ": " + exception.getMessage());
+        }
+    }
+
+    private void storeDepositPaidAt(String id, String at) {
+        try {
+            adminStore.patch("bookings", id, Map.of("depositPaidAt", at));
+        } catch (RuntimeException exception) {
+            System.err.println("[deposit] could not store payment date for " + id + ": " + exception.getMessage());
+        }
+    }
+
+    void assertDepositPayable(BookingInquiry booking) {
+        stripeDepositService.assertDepositPayable(booking);
+        if (ledgerCoversDeposit(booking)) throw new ApiException(409, "Deposit already paid");
+    }
+
+    /** True when payments recorded by staff already cover the deposit or the whole booking. Never persisted. */
+    boolean ledgerCoversDeposit(BookingInquiry booking) {
+        if ("paid".equals(booking.depositStatusOrNone())) return false;
+        double paid = AdminLedger.paid(adminStore, booking.id());
+        if (paid <= 0) return false;
+        int deposit = booking.depositAmountUsd() != null ? booking.depositAmountUsd() : stripeDepositService.defaultDepositUsd();
+        if (paid + 0.01 >= deposit) return true;
+        double total = bookingTotal(booking);
+        return total > 0 && paid + 0.01 >= total;
+    }
+
+    double bookingTotal(BookingInquiry b) {
+        double custom = AdminStore.num(adminStore.get("bookings", b.id()), "total", 0);
+        double gross = custom > 0 ? custom : estimateUsd(b.selection(), b.checkIn(), b.checkOut(), b.guests());
+        return Math.max(0, gross - (b.discountUsd() == null ? 0 : b.discountUsd()));
+    }
+
+    /** Best effort: closes an open Stripe payment once staff have recorded the money elsewhere. */
+    synchronized void retireCoveredDeposit(String bookingId) {
+        try {
+            if (bookingId.isEmpty() || !stripeDepositService.stripeEnabled()) return;
+            BookingInquiry booking = findBooking(bookingId);
+            if (booking == null) return;
+            String intentId = trimToNull(booking.stripePaymentIntentId());
+            String sessionId = trimToNull(booking.stripeCheckoutSessionId());
+            if ((intentId == null && sessionId == null) || !ledgerCoversDeposit(booking)) return;
+            if (intentId != null) {
+                String status = stripeDepositService.retrieveDepositIntent(intentId).status();
+                if ("succeeded".equals(status)) {
+                    markDepositPaid(bookingId, null, intentId);
+                    return;
+                }
+                if ("processing".equals(status)) return;
+                if (!"canceled".equals(status)) stripeDepositService.cancelDepositIntent(intentId);
+            }
+            if (sessionId != null) {
+                String paidIntent = stripeDepositService.paidCheckoutIntent(sessionId, bookingId);
+                if (paidIntent != null) {
+                    markDepositPaid(bookingId, sessionId, paidIntent);
+                    return;
+                }
+                stripeDepositService.retireCheckoutSession(sessionId, bookingId);
+            }
+            String next = booking.isDepositRequested() ? "requested" : "none";
+            replaceBooking(booking.withStripePayment(null, null, null, next));
+        } catch (RuntimeException exception) {
+            System.err.println("[stripe] could not retire payment for " + bookingId + ": " + exception.getMessage());
         }
     }
 
@@ -2284,7 +2409,8 @@ public class AppService {
     private GuestBookingView toGuestBookingView(BookingInquiry booking) {
         boolean submitted = hasReviewForBooking(booking.id());
         boolean canSubmit = !submitted && canGuestSubmitReview(booking);
-        return new GuestBookingView(booking, canSubmit, submitted);
+        BookingInquiry shown = ledgerCoversDeposit(booking) ? booking.withDepositStatus("paid") : booking;
+        return new GuestBookingView(shown, canSubmit, submitted);
     }
 
     private boolean hasReviewForBooking(String bookingId) {
@@ -2389,6 +2515,7 @@ public class AppService {
         if (getTour(tourSlug) == null) throw new ApiException(404, "Tour not found");
         String today = LocalDate.now().toString();
         return listTourDeparturesRaw(tourSlug, today).stream()
+            .filter(item -> !AdminRules.scheduleCancelled(adminStore, item.id()))
             .map(this::toPublicDeparture)
             .toList();
     }
@@ -2398,6 +2525,7 @@ public class AppService {
         Map<String, TourUpcomingDeparture> nextByTour = new java.util.LinkedHashMap<>();
         for (TourDeparture departure : listTourDeparturesRaw(null, today)) {
             if (getTour(departure.tourSlug()) == null) continue;
+            if (AdminRules.scheduleCancelled(adminStore, departure.id()) || !AdminRules.visible(adminStore, "tour:" + departure.tourSlug())) continue;
             nextByTour.computeIfAbsent(departure.tourSlug(), slug -> {
                 TourDeparturePublic view = toPublicDeparture(departure);
                 return new TourUpcomingDeparture(
@@ -2466,6 +2594,14 @@ public class AppService {
             boolean saved = databaseStore.updateTourDeparture(updated) || databaseStore.saveTourDeparture(updated);
             if (!saved) throw new ApiException(503, "Could not update tour departure");
         }
+        if (!existing.departureDate().equals(updated.departureDate()) && existing.tourSlug().equals(tourSlug)) {
+            boolean othersActive = listTourDeparturesRaw(tourSlug, null).stream().anyMatch(other ->
+                !other.id().equals(id) && other.departureDate().equals(existing.departureDate())
+                    && !AdminRules.scheduleCancelled(adminStore, other.id()));
+            boolean takeUnlinked = !othersActive && !AdminRules.scheduleCancelled(adminStore, id);
+            shiftScheduledBookings(id, existing.departureDate(), updated.departureDate(),
+                b -> takeUnlinked && tourSlug.equals(tourSlugFromBooking(b)));
+        }
         recordAudit(actor, "departure.update", "tour_departure", id, tourSlug + "@" + updated.departureDate());
         return toAdminDeparture(updated);
     }
@@ -2506,7 +2642,7 @@ public class AppService {
     private TourDeparturePublic toPublicDeparture(TourDeparture departure) {
         int seatsFromInquiries = seatsFromInquiries(departure.tourSlug(), departure.departureDate());
         int seatsBooked = departure.seatsBookedOverride() != null ? departure.seatsBookedOverride() : seatsFromInquiries;
-        int seatsLeft = Math.max(0, departure.capacity() - seatsBooked);
+        int seatsLeft = AdminRules.scheduleClosed(adminStore, departure.id()) ? 0 : Math.max(0, departure.capacity() - seatsBooked);
         return new TourDeparturePublic(
             departure.id(),
             departure.departureDate(),
@@ -2587,7 +2723,7 @@ public class AppService {
         return null;
     }
 
-    private void assertTourDepartureCapacity(String tourSlug, String departureDate, @Nullable Integer guests) {
+    private void assertTourDepartureCapacity(String tourSlug, String departureDate, @Nullable Integer guests, boolean publicBooking) {
         if (tourSlug == null || tourSlug.isBlank()) return;
         validateDepartureDate(departureDate);
         int party = guests == null || guests < 1 ? 1 : guests;
@@ -2595,11 +2731,96 @@ public class AppService {
             .filter(item -> departureDate.equals(item.departureDate()))
             .toList();
         if (departures.isEmpty()) return;
-        TourDeparture departure = departures.getFirst();
-        TourDeparturePublic view = toPublicDeparture(departure);
-        if (view.seatsLeft() < party) {
+        TourDeparture departure = activeDeparture(departures);
+        if (departure == null) {
+            throw new ApiException(409, "This departure has been cancelled");
+        }
+        if (publicBooking && AdminRules.scheduleClosed(adminStore, departure.id())) {
+            departure = departures.stream()
+                .filter(item -> !AdminRules.scheduleCancelled(adminStore, item.id()) && !AdminRules.scheduleClosed(adminStore, item.id()))
+                .findFirst()
+                .orElseThrow(() -> new ApiException(409, "Not enough seats left for this tour departure"));
+        }
+        int seatsBooked = departure.seatsBookedOverride() != null
+            ? departure.seatsBookedOverride()
+            : seatsFromInquiries(departure.tourSlug(), departure.departureDate());
+        if (Math.max(0, departure.capacity() - seatsBooked) < party) {
             throw new ApiException(409, "Not enough seats left for this tour departure");
         }
+    }
+
+    private List<Map<String, Object>> packageSchedules(String selection, String date) {
+        return adminStore.safeList("schedules").stream()
+            .filter(s -> selection.equals(AdminStore.str(s, "service")) && date.equals(AdminStore.str(s, "departureDate")))
+            .toList();
+    }
+
+    /** Combo schedules live only in the workspace store. Dates without a schedule stay open. */
+    private void assertPackageScheduleOpen(String selection, String date, @Nullable Integer guests) {
+        List<Map<String, Object>> schedules = packageSchedules(selection, date);
+        if (schedules.isEmpty()) return;
+        List<Map<String, Object>> active = schedules.stream()
+            .filter(s -> !"cancelled".equals(AdminStore.str(s, "status"))).toList();
+        if (active.isEmpty()) throw new ApiException(409, "This departure has been cancelled");
+        List<Map<String, Object>> open = active.stream().filter(s -> !AdminRules.scheduleClosed(s)).toList();
+        if (open.isEmpty()) throw new ApiException(409, "Not enough seats left for this departure");
+        int party = guests == null || guests < 1 ? 1 : guests;
+        List<BookingInquiry> taken = bookings().stream().filter(b -> !"canceled".equals(b.statusOrNew())).toList();
+        for (Map<String, Object> schedule : open) {
+            int capacity = (int) AdminStore.num(schedule, "capacity", 0);
+            if (capacity <= 0) return;
+            String id = AdminStore.str(schedule, "id");
+            int booked = taken.stream()
+                .filter(b -> {
+                    String linked = AdminStore.str(adminStore.get("bookings", b.id()), "scheduleId");
+                    return linked.isEmpty() ? selection.equals(b.selection()) && date.equals(b.checkIn()) : linked.equals(id);
+                })
+                .mapToInt(b -> b.guests() == null || b.guests() < 1 ? 1 : b.guests())
+                .sum();
+            if (capacity - booked >= party) return;
+        }
+        throw new ApiException(409, "Not enough seats left for this departure");
+    }
+
+    void shiftPackageScheduleBookings(String id, String selection, String from, String to, boolean cancelled) {
+        boolean takeUnlinked = !cancelled && packageSchedules(selection, from).stream()
+            .allMatch(s -> id.equals(AdminStore.str(s, "id")) || "cancelled".equals(AdminStore.str(s, "status")));
+        shiftScheduledBookings(id, from, to, b -> takeUnlinked && selection.equals(b.selection()));
+    }
+
+    /** Moves active bookings with their departure, keeping each booking's length. */
+    private synchronized void shiftScheduledBookings(String scheduleId, String from, String to,
+                                                     java.util.function.Predicate<BookingInquiry> matches) {
+        long days;
+        try {
+            days = ChronoUnit.DAYS.between(LocalDate.parse(from), LocalDate.parse(to));
+        } catch (DateTimeParseException exception) {
+            return;
+        }
+        if (days == 0) return;
+        for (BookingInquiry b : activeSeatBookings()) {
+            String linked = AdminStore.str(adminStore.get("bookings", b.id()), "scheduleId");
+            // Bookings explicitly linked to another schedule stay with it.
+            boolean move = scheduleId.equals(linked)
+                || (linked.isEmpty() && from.equals(b.checkIn()) && matches.test(b));
+            if (!move) continue;
+            try {
+                replaceBooking(b.withDetails(b.name(), b.email(), b.phone(), b.interest(), b.selection(),
+                    LocalDate.parse(b.checkIn()).plusDays(days).toString(),
+                    LocalDate.parse(b.checkOut()).plusDays(days).toString(),
+                    b.guests(), b.message(), b.discountUsd()));
+            } catch (DateTimeParseException | NullPointerException exception) {
+                System.err.println("[schedule] skipped booking with invalid dates: " + b.id());
+            }
+        }
+    }
+
+    /** First departure on a date that has not been cancelled, so a replacement stays bookable. */
+    private @Nullable TourDeparture activeDeparture(List<TourDeparture> departures) {
+        return departures.stream()
+            .filter(item -> !AdminRules.scheduleCancelled(adminStore, item.id()))
+            .findFirst()
+            .orElse(null);
     }
 
     /** Re-check seat totals when confirming (e.g. capacity reduced after inquiries were accepted). */
@@ -2610,7 +2831,8 @@ public class AppService {
             .filter(item -> departureDate.equals(item.departureDate()))
             .toList();
         if (departures.isEmpty()) return;
-        TourDeparture departure = departures.getFirst();
+        TourDeparture active = activeDeparture(departures);
+        TourDeparture departure = active != null ? active : departures.getFirst();
         int seatsBooked = departure.seatsBookedOverride() != null
             ? departure.seatsBookedOverride()
             : seatsFromInquiries(tourSlug, departureDate);
@@ -2719,7 +2941,7 @@ public class AppService {
             databaseStore.listCatalogTours().forEach(tour -> merged.put(tour.slug(), tour));
         }
         catalogTourOverrides.forEach(merged::put);
-        return CatalogVi.applyTours(new ArrayList<>(merged.values()));
+        return CatalogVi.mergeTours(new ArrayList<>(merged.values()), seedTours);
     }
 
     private List<Homestay> mergeHomestays() {
@@ -2729,7 +2951,7 @@ public class AppService {
             databaseStore.listCatalogHomestays().forEach(stay -> merged.put(stay.slug(), stay));
         }
         catalogHomestayOverrides.forEach(merged::put);
-        return CatalogVi.applyHomestays(merged.values().stream().map(this::enrichHomestay).toList());
+        return CatalogVi.mergeHomestays(merged.values().stream().map(this::enrichHomestay).toList(), seedHomestays);
     }
 
     private List<TravelPackage> mergePackages() {
@@ -2739,7 +2961,7 @@ public class AppService {
             databaseStore.listCatalogPackages().forEach(pkg -> merged.put(pkg.slug(), pkg));
         }
         catalogPackageOverrides.forEach(merged::put);
-        return CatalogVi.applyPackages(new ArrayList<>(merged.values()));
+        return CatalogVi.mergePackages(new ArrayList<>(merged.values()), seedPackages);
     }
 
     private Homestay enrichHomestay(Homestay stay) {
@@ -2797,6 +3019,172 @@ public class AppService {
                 throw new ApiException(400, "Unknown homestay in package: " + item.slug());
             }
         }
+    }
+
+    /** Estimated booking value in USD from catalog prices. */
+    int estimateUsd(@Nullable String selection, String checkIn, String checkOut, @Nullable Integer guests) {
+        if (selection == null || !selection.contains(":")) return 0;
+        String kind = selection.substring(0, selection.indexOf(':'));
+        String slug = selection.substring(selection.indexOf(':') + 1);
+        int party = guests == null || guests < 1 ? 1 : guests;
+        switch (kind) {
+            case "homestay" -> {
+                Homestay stay = getHomestay(slug);
+                if (stay == null) return 0;
+                long nights;
+                try {
+                    nights = Math.max(1, ChronoUnit.DAYS.between(LocalDate.parse(checkIn), LocalDate.parse(checkOut)));
+                } catch (Exception exception) {
+                    nights = 1;
+                }
+                return (int) (stay.priceFromUsd() * nights);
+            }
+            case "tour" -> {
+                Tour tour = getTour(slug);
+                return tour == null ? 0 : tripEstimate(selection, tour.priceFromUsd(), party);
+            }
+            case "package" -> {
+                TravelPackage pkg = getPackage(slug);
+                return pkg == null ? 0 : tripEstimate(selection, pkg.priceFromUsd(), party);
+            }
+            default -> {
+                return 0;
+            }
+        }
+    }
+
+    private int tripEstimate(String selection, int price, int party) {
+        Map<String, Object> ext = AdminRules.listing(adminStore, selection);
+        double groupPrice = AdminStore.num(ext, "groupPrice", 0);
+        double groupSize = AdminStore.num(ext, "groupSize", 0);
+        if (groupSize <= 0) groupSize = 2;
+        if (groupPrice > 0 && party >= groupSize) return (int) Math.round(groupPrice * party);
+        return price * party;
+    }
+
+    int promoDiscountFor(PromoCode promo, @Nullable String userId, @Nullable String selection, String checkIn, String checkOut, @Nullable Integer guests) {
+        if (adminStore.get("promos", promo.id()).isEmpty()) return promo.discountUsd();
+        return promoDiscountFor(promo, userId, selection, estimateUsd(selection, checkIn, checkOut, guests));
+    }
+
+    int promoDiscountFor(PromoCode promo, @Nullable String userId, @Nullable String selection, int amount) {
+        Map<String, Object> ext = adminStore.get("promos", promo.id());
+        if (ext.isEmpty()) return promo.discountUsd();
+        return AdminRules.promoDiscount(promo, ext, selection, amount, returningGuest(ext, userId, null));
+    }
+
+    private boolean returningGuest(Map<String, Object> ext, @Nullable String userId, @Nullable String exceptBookingId) {
+        if (userId == null || !AdminStore.bool(ext, "firstBookingOnly", false)) return false;
+        return bookingsForUser(userId).stream().anyMatch(item -> !item.id().equals(exceptBookingId)
+            && ("confirmed".equals(item.statusOrNew()) || "closed".equals(item.statusOrNew())));
+    }
+
+    /** Counts a staff-applied coupon once per booking. The discount amount itself is set by staff. */
+    private void redeemBookingCoupon(BookingInquiry booking, String code) {
+        if (code.isEmpty()) return;
+        Map<String, Object> current = adminStore.find("bookings", booking.id());
+        if (code.equalsIgnoreCase(AdminStore.str(current, "couponRedeemed"))) return;
+        PromoCode promo = accountService.usablePromo(code);
+        String userId = booking.userId();
+        if (userId == null) {
+            GuestUserRecord byEmail = accountService.findUserByEmail(booking.email().trim().toLowerCase(Locale.ROOT));
+            if (byEmail != null) userId = byEmail.id();
+        }
+        Map<String, Object> rules = new HashMap<>(adminStore.get("promos", promo.id()));
+        if (!rules.isEmpty()) {
+            // The gross amount checked in coupon-check may be a custom total that is not stored yet.
+            rules.remove("minBooking");
+            AdminRules.promoDiscount(promo, rules, booking.selection(), 0, returningGuest(rules, userId, booking.id()));
+        }
+        String redeemed = accountService.redeemPromoForAdminBooking(userId, code);
+        adminStore.patch("bookings", booking.id(), Map.of("couponRedeemed", redeemed));
+    }
+
+    /** Keeps guest bookings made with a customer's previous email attached to that customer. */
+    synchronized void keepBookingsLinked(String userId, String previousEmail) {
+        for (BookingInquiry item : bookings()) {
+            if (item.userId() == null && item.email() != null && item.email().equalsIgnoreCase(previousEmail)) {
+                replaceBooking(item.withUserId(userId));
+            }
+        }
+    }
+
+    synchronized BookingInquiry editBooking(AdminContext actor, String id, Map<String, Object> body) {
+        BookingInquiry current = findBookingOrThrow(id);
+        String name = AdminStore.str(body, "name", current.name());
+        String email = AdminStore.str(body, "email", current.email());
+        String phone = body.containsKey("phone") ? blankToNull(AdminStore.str(body, "phone")) : current.phone();
+        String selection = body.containsKey("selection") ? blankToNull(AdminStore.str(body, "selection")) : current.selection();
+        String checkIn = AdminStore.str(body, "checkIn", current.checkIn());
+        String checkOut = AdminStore.str(body, "checkOut", current.checkOut());
+        int guests = (int) AdminStore.num(body, "guests", current.guests() == null ? 1 : current.guests());
+        String message = body.containsKey("message") ? blankToNull(AdminStore.str(body, "message")) : current.message();
+        Integer discount = current.discountUsd();
+        if (body.containsKey("discountUsd")) {
+            int value = (int) Math.round(AdminStore.num(body, "discountUsd", 0));
+            if (value < 0 || value > 100000) throw new ApiException(400, "Invalid discount");
+            discount = value == 0 ? null : value;
+        }
+        if (!email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) throw new ApiException(400, "Enter a valid email");
+        if (name.length() > 120 || (message != null && message.length() > 2000)) throw new ApiException(400, "Text is too long");
+        if (guests < 1 || guests > 500) throw new ApiException(400, "Guests must be between 1 and 500");
+        validateDateRange(checkIn, checkOut);
+        boolean moved = !Objects.equals(selection, current.selection())
+            || !checkIn.equals(current.checkIn()) || !checkOut.equals(current.checkOut());
+        String interest = current.interest();
+        if (!Objects.equals(selection, current.selection()) && selection != null) {
+            BookingTarget target = bookingTargets().stream().filter(t -> t.value().equals(selection)).findFirst().orElse(null);
+            if (target == null) throw new ApiException(400, "This service is not open for bookings");
+            interest = target.kind();
+        }
+        BookingInquiry updated = current.withDetails(name, email, phone, interest, selection, checkIn, checkOut, guests, message, discount);
+        if (current.email() == null || !email.equalsIgnoreCase(current.email().trim())) {
+            GuestUserRecord linked = accountService.findUserByEmail(email.toLowerCase(Locale.ROOT));
+            updated = updated.withUserId(linked == null ? null : linked.id());
+        }
+        if (!Objects.equals(selection, current.selection())) {
+            updated = updated.withAssignments(null, current.guideId(), current.vehicleId());
+        }
+        if (moved && "confirmed".equals(current.statusOrNew())) {
+            for (String slug : homestaySlugsForSelection(selection)) {
+                boolean clash = confirmedStayBookings().stream()
+                    .filter(item -> !item.id().equals(id))
+                    .filter(item -> homestaySlugsForSelection(item.selection()).contains(slug))
+                    .anyMatch(item -> overlaps(item.checkIn(), item.checkOut(), checkIn, checkOut))
+                    || listCalendarBlocks(slug).stream().anyMatch(b -> overlaps(b.start(), b.end(), checkIn, checkOut));
+                if (clash) throw new ApiException(409, "Those dates are already taken for this homestay");
+            }
+        }
+        String tourSlug = tourSlugFromBooking(updated);
+        int before = current.guests() == null ? 1 : current.guests();
+        boolean sameDeparture = Objects.equals(tourSlug, tourSlugFromBooking(current)) && checkIn.equals(current.checkIn());
+        if (tourSlug != null && List.of("new", "replied", "confirmed").contains(current.statusOrNew())) {
+            int extra = sameDeparture ? guests - before : guests;
+            if (extra > 0) assertTourDepartureCapacity(tourSlug, checkIn, extra, false);
+        }
+        redeemBookingCoupon(updated, AdminStore.str(body, "couponCode"));
+        replaceBooking(updated);
+        List<String> changes = new ArrayList<>();
+        if (!checkIn.equals(current.checkIn()) || !checkOut.equals(current.checkOut())) {
+            changes.add("dates " + current.checkIn() + "→" + current.checkOut() + " to " + checkIn + "→" + checkOut);
+        }
+        if (guests != before) changes.add("guests " + before + " to " + guests);
+        if (!Objects.equals(selection, current.selection())) changes.add("service to " + selection);
+        if (!Objects.equals(discount, current.discountUsd())) changes.add("discount to " + (discount == null ? 0 : discount));
+        recordAudit(actor, "booking.edit", "booking", id, changes.isEmpty() ? "details updated" : String.join(", ", changes));
+        return updated;
+    }
+
+    List<String> seededSlugs() {
+        List<String> out = new ArrayList<>();
+        seedTours.forEach(t -> out.add("tour:" + t.slug()));
+        seedHomestays.forEach(h -> out.add("homestay:" + h.slug()));
+        seedPackages.forEach(p -> out.add("package:" + p.slug()));
+        return out;
+    }
+
+    @Nullable String tourForBooking(BookingInquiry booking) {
+        return tourSlugFromBooking(booking);
     }
 
     public List<BookingInquiry> bookings() {
@@ -2978,7 +3366,9 @@ public class AppService {
             periodGuests.size(),
             new AdminAnalyticsInterestMix(interestTour, interestHomestay, interestBoth, interestPackage),
             topSelections,
-            dailyVolume
+            dailyVolume,
+            reachedReplied,
+            reachedConfirmed
         );
     }
 

@@ -35,11 +35,11 @@ public class StripeIntentService {
     }
 
     public DepositIntentResponse start(String token, @Nullable String viewerUserId, String clientKey) {
-        if (!stripe.stripeEnabled()) throw new ApiException(503, "Card payments are not configured");
+        if (!stripe.cardCheckoutEnabled()) throw new ApiException(503, "Card payments are not configured");
         rateLimiter.check("deposit-intent:" + clientKey, 20, 60 * 60_000L);
         synchronized (appService) {
             BookingInquiry booking = appService.bookingByShareToken(token);
-            stripe.assertDepositPayable(booking);
+            appService.assertDepositPayable(booking);
             mmqrService.assertNotUnderReview(booking.id());
             String sessionId = booking.stripeCheckoutSessionId();
             if (sessionId != null && !sessionId.isBlank()) {
@@ -106,7 +106,7 @@ public class StripeIntentService {
         String clientKey
     ) {
         BookingInquiry booking = appService.bookingByShareToken(token);
-        stripe.assertDepositPayable(booking);
+        appService.assertDepositPayable(booking);
         mmqrService.assertNotUnderReview(booking.id());
         rateLimiter.check("deposit-checkout:" + clientKey, 20, 60 * 60_000L);
         // Shared quote links only expose saved cards to the signed-in owner.
@@ -126,7 +126,7 @@ public class StripeIntentService {
     ) {
         BookingInquiry booking = appService.bookingById(bookingId);
         if (!appService.ownsBooking(user.id(), booking)) throw new ApiException(403, "Not your inquiry");
-        stripe.assertDepositPayable(booking);
+        appService.assertDepositPayable(booking);
         mmqrService.assertNotUnderReview(bookingId);
         rateLimiter.check("deposit-checkout:" + user.id(), 20, 60 * 60_000L);
         String customerId = memberService.checkoutCustomer(user);
@@ -154,7 +154,11 @@ public class StripeIntentService {
         }
         rateLimiter.check("deposit-sync:" + clientKey, 60, 60 * 60_000L);
         PublicGuestQuote quote = syncLocked(found.id(), token);
-        if ("paid".equals(quote.depositStatus())) memberService.recordCheckoutCard(appService.bookingById(found.id()));
+        if ("paid".equals(quote.depositStatus())) {
+            // The quote can also show "paid" for ledger payments, which have no card behind them.
+            BookingInquiry booking = appService.bookingById(found.id());
+            if ("paid".equals(booking.depositStatusOrNone())) memberService.recordCheckoutCard(booking);
+        }
         return quote;
     }
 
@@ -194,7 +198,7 @@ public class StripeIntentService {
         synchronized (appService) {
             BookingInquiry booking = appService.bookingById(bookingId);
             if (!appService.ownsBooking(userId, booking)) throw new ApiException(403, "Not your inquiry");
-            stripe.assertDepositPayable(booking);
+            appService.assertDepositPayable(booking);
             return appService.ensureBookingGuestShare(bookingId);
         }
     }

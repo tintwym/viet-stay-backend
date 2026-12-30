@@ -42,6 +42,9 @@ public class AccountService {
     private final List<BrowseEvent> browseEvents = new CopyOnWriteArrayList<>();
     private final SecureRandom secureRandom = new SecureRandom();
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private AdminStore adminStore;
+
     private static final int MAX_PREFERENCE_ITEMS = 20;
     private static final int MAX_PREFERENCE_ITEM_LENGTH = 40;
     static final int MAX_BROWSE_EVENTS_PER_USER = 500;
@@ -73,6 +76,7 @@ public class AccountService {
     }
 
     public GuestAuthResponse register(GuestRegisterRequest request) {
+        assertPasswordPolicy(request.password());
         String email = request.email().trim().toLowerCase(Locale.ROOT);
         if (findUserByEmail(email) != null) {
             throw new ApiException(409, "Email already registered");
@@ -103,6 +107,9 @@ public class AccountService {
         GuestUserRecord user = findUserByEmail(request.email().trim().toLowerCase(Locale.ROOT));
         if (user == null || !secureEquals(user.passwordHash(), hashPassword(request.password(), user.salt()))) {
             throw new ApiException(401, "Invalid email or password");
+        }
+        if (guestBlocked(user.id())) {
+            throw new ApiException(403, "This account is not active. Please contact support.");
         }
         return new GuestAuthResponse(true, createGuestSession(user.id()), toProfile(user));
     }
@@ -153,6 +160,7 @@ public class AccountService {
                 "Password must include upper, lower, number, and symbol (8+ characters)"
             );
         }
+        assertPasswordPolicy(newPassword);
         String token = rawToken.trim();
         if (!token.startsWith("pr_")) {
             throw new ApiException(400, "Invalid or expired token");
@@ -178,6 +186,153 @@ public class AccountService {
         );
         replaceUser(updated);
         revokeGuestSessionsForUser(user.id());
+    }
+
+    boolean guestBlocked(String userId) {
+        Map<String, Object> ext = adminStore.get("customers", userId);
+        return List.of("inactive", "suspended").contains(AdminStore.str(ext, "status"))
+            || AdminStore.bool(ext, "accessLocked", false);
+    }
+
+    private void assertPasswordPolicy(String password) {
+        int min = (int) AdminStore.num(adminStore.settings(), "passwordMinLength", 8);
+        if (min > 8 && (password == null || password.length() < Math.min(min, 64))) {
+            throw new ApiException(400, "Password must be at least " + Math.min(min, 64) + " characters");
+        }
+    }
+
+    private void assertPromoEligible(PromoCode promo, String userId) {
+        Map<String, Object> ext = adminStore.get("promos", promo.id());
+        if (ext.isEmpty()) return;
+        String status = AdminStore.str(ext, "status", "active");
+        if (!"active".equals(status)) throw new ApiException(400, "Invalid promo code");
+        String start = AdminStore.str(ext, "startDate");
+        // Same calendar day the public site uses to show promotions.
+        if (!start.isEmpty() && java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).toString().compareTo(start) < 0) {
+            throw new ApiException(400, "This promo code is not active yet");
+        }
+        String group = AdminStore.str(ext, "eligibility", "all");
+        if ("all".equals(group)) return;
+        String tier = AdminStore.str(adminStore.get("customers", userId), "group", "standard");
+        boolean ok = group.equals(tier) || group.equals("loyalty_" + loyalty(userId).tier());
+        if (!ok) throw new ApiException(400, "This promo code is not available for your account");
+    }
+
+    /** Guest-facing claim that also carries the percentage of percent-off promos. */
+    Map<String, Object> promoClaimView(GuestPromoClaim claim) {
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put("id", claim.id());
+        out.put("userId", claim.userId());
+        out.put("promoId", claim.promoId());
+        out.put("code", claim.code());
+        out.put("discountUsd", claim.discountUsd());
+        out.put("claimedAt", claim.claimedAt());
+        Map<String, Object> ext = adminStore.get("promos", claim.promoId());
+        if ("percent".equals(AdminStore.str(ext, "type"))) out.put("percent", AdminStore.num(ext, "percent", 0));
+        return out;
+    }
+
+    PromoCode usablePromo(String code) {
+        return requireUsablePromo(code);
+    }
+
+    void checkPromoEligible(PromoCode promo, String userId) {
+        assertPromoEligible(promo, userId);
+    }
+
+    /** Admin-created accounts get a random password; the customer sets one through the reset link. */
+    GuestProfile adminCreateGuest(String name, String email, String phone) {
+        String normalized = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+        if (name == null || name.isBlank() || name.length() > 120) throw new ApiException(400, "Enter a name");
+        if (!normalized.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) throw new ApiException(400, "Enter a valid email");
+        if (findUserByEmail(normalized) != null) throw new ApiException(409, "Email already registered");
+        String salt = randomHex(16);
+        GuestUserRecord user = new GuestUserRecord(
+            "usr_" + Instant.now().toEpochMilli() + "_" + randomHex(3),
+            name.trim(), normalized, trimToNull(phone), hashPassword(randomHex(24), salt), salt, false,
+            Instant.now().toString()
+        );
+        if (databaseStore.isReady() && !databaseStore.saveUser(user)) throw new ApiException(503, "Could not create account");
+        users.add(0, user);
+        return toProfile(user);
+    }
+
+    GuestProfile adminUpdateGuest(String id, String name, String email, String phone, Boolean verified) {
+        GuestUserRecord user = findUserById(id);
+        if (user == null) throw new ApiException(404, "Customer not found");
+        String nextName = trimToNull(name) == null ? user.name() : name.trim();
+        if (nextName.length() > 120) throw new ApiException(400, "Name is too long");
+        String nextEmail = trimToNull(email) == null ? user.email() : email.trim().toLowerCase(Locale.ROOT);
+        if (!nextEmail.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) throw new ApiException(400, "Enter a valid email");
+        GuestUserRecord other = findUserByEmail(nextEmail);
+        if (other != null && !other.id().equals(id)) throw new ApiException(409, "Email already registered");
+        GuestUserRecord updated = new GuestUserRecord(
+            id, nextName, nextEmail, phone == null ? user.phone() : trimToNull(phone),
+            user.passwordHash(), user.salt(), verified == null ? user.emailVerified() : verified, user.createdAt()
+        );
+        if (databaseStore.isReady() && !databaseStore.saveUser(updated)) throw new ApiException(503, "Could not update customer");
+        users.replaceAll(item -> item.id().equals(id) ? updated : item);
+        return toProfile(updated);
+    }
+
+    void adminSignOutGuest(String id) {
+        revokeGuestSessionsForUser(id);
+    }
+
+    AdminUserPublic adminUpdateAdmin(AdminContext actor, String id, String role, String password) {
+        AdminUserRecord admin = findAdminById(id);
+        if (admin == null) throw new ApiException(404, "Admin not found");
+        String nextRole = trimToNull(role) == null ? admin.role() : role.trim().toLowerCase(Locale.ROOT);
+        if (!AdminAccess.ROLES.contains(nextRole)) throw new ApiException(400, "Invalid role");
+        if (id.equals(actor.adminId()) && !nextRole.equals(admin.role())) {
+            throw new ApiException(400, "You cannot change your own role");
+        }
+        String salt = admin.salt();
+        String hash = admin.passwordHash();
+        boolean newPassword = password != null && !password.isEmpty();
+        if (newPassword || (!"owner".equals(nextRole) && !nextRole.equals(admin.role()))) {
+            assertNotBootstrapAdmin(admin);
+        }
+        if (newPassword) {
+            if (password.length() < 8 || password.length() > 128) throw new ApiException(400, "Password must be 8-128 characters");
+            assertPasswordPolicy(password);
+            salt = randomHex(16);
+            hash = hashPassword(password, salt);
+        }
+        AdminUserRecord updated = new AdminUserRecord(id, admin.email(), hash, salt, nextRole, admin.createdAt());
+        if (databaseStore.isReady() && !databaseStore.saveAdminUser(updated)) throw new ApiException(503, "Could not update admin");
+        adminUsers.removeIf(item -> item.id().equals(id));
+        adminUsers.add(updated);
+        if (newPassword && !id.equals(actor.adminId())) {
+            adminSessions.entrySet().removeIf(entry -> id.equals(entry.getValue().subjectId()));
+            if (databaseStore.isReady()) databaseStore.deleteAdminSessionsFor(id);
+        }
+        return new AdminUserPublic(id, updated.email(), nextRole, updated.createdAt());
+    }
+
+    void adminDeleteAdmin(AdminContext actor, String id) {
+        if (id.equals(actor.adminId())) throw new ApiException(400, "You cannot remove your own account");
+        AdminUserRecord admin = findAdminById(id);
+        if (admin == null) throw new ApiException(404, "Admin not found");
+        assertNotBootstrapAdmin(admin);
+        if (databaseStore.isReady()) databaseStore.deleteAdminUser(id);
+        adminUsers.removeIf(item -> item.id().equals(id));
+        adminSessions.entrySet().removeIf(entry -> id.equals(entry.getValue().subjectId()));
+    }
+
+    /** adminLogin accepts ADMIN_PASSWORD for this account, so changing it here would not revoke access. */
+    private static void assertNotBootstrapAdmin(AdminUserRecord admin) {
+        if ("admin@anviet.local".equalsIgnoreCase(admin.email()) && !Env.get("ADMIN_PASSWORD", "").isBlank()) {
+            throw new ApiException(400,
+                "This account is controlled by the ADMIN_PASSWORD setting on the server. Change or remove ADMIN_PASSWORD there.");
+        }
+    }
+
+    void adminLogout(String authorization) {
+        String token = bearer(authorization);
+        if (token.isBlank()) return;
+        adminSessions.remove(token);
+        databaseStore.deleteAdminSession(token);
     }
 
     private void revokeGuestSessionsForUser(String userId) {
@@ -206,6 +361,7 @@ public class AccountService {
         if (userId == null) throw new ApiException(401, "Unauthorized");
         GuestUserRecord user = findUserById(userId);
         if (user == null) throw new ApiException(401, "Unauthorized");
+        if (guestBlocked(user.id())) throw new ApiException(401, "Unauthorized");
         return user;
     }
 
@@ -654,6 +810,7 @@ public class AccountService {
     public synchronized GuestPromoClaim claimPromo(String userId, String rawCode) {
         PromoCode promo = requireUsablePromo(rawCode);
         if (findClaim(userId, promo.id()) != null) throw new ApiException(409, "Promo code already claimed");
+        assertPromoEligible(promo, userId);
         if (promo.usedCount() >= promo.maxRedemptions()) throw new ApiException(400, "Promo code is fully redeemed");
         PromoCode incremented = new PromoCode(
             promo.id(), promo.code(), promo.discountUsd(), promo.maxRedemptions(), promo.usedCount() + 1,
@@ -680,8 +837,25 @@ public class AccountService {
     /** Reuses the guest's existing claim for the code, or claims it now. The promo must still be active and unexpired. */
     public synchronized GuestPromoClaim promoClaimForBooking(String userId, String rawCode) {
         PromoCode promo = requireUsablePromo(rawCode);
+        assertPromoEligible(promo, userId);
         GuestPromoClaim existing = findClaim(userId, promo.id());
         return existing != null ? existing : claimPromo(userId, rawCode);
+    }
+
+    /** Counts a coupon applied by staff. Linked customers reuse their claim; walk-ins consume one redemption. */
+    synchronized String redeemPromoForAdminBooking(@Nullable String userId, String rawCode) {
+        if (userId != null) return promoClaimForBooking(userId, rawCode).code();
+        PromoCode promo = requireUsablePromo(rawCode);
+        if (!"all".equals(AdminStore.str(adminStore.get("promos", promo.id()), "eligibility", "all"))) {
+            throw new ApiException(400, "Enter the email of an eligible customer");
+        }
+        assertPromoEligible(promo, "");
+        if (promo.usedCount() >= promo.maxRedemptions()) throw new ApiException(400, "Promo code is fully redeemed");
+        savePromo(new PromoCode(
+            promo.id(), promo.code(), promo.discountUsd(), promo.maxRedemptions(), promo.usedCount() + 1,
+            promo.active(), promo.expiresAt(), promo.note(), promo.createdAt()
+        ), "Could not redeem promo code");
+        return promo.code();
     }
 
     private PromoCode requireUsablePromo(String rawCode) {
@@ -879,9 +1053,10 @@ public class AccountService {
     public AdminUserPublic createAdminUser(AdminUserCreateRequest request) {
         String email = request.email().trim().toLowerCase(Locale.ROOT);
         String role = request.role().trim().toLowerCase(Locale.ROOT);
-        if (!List.of("owner", "ops", "viewer").contains(role)) {
+        if (!AdminAccess.ROLES.contains(role)) {
             throw new ApiException(400, "Invalid role");
         }
+        assertPasswordPolicy(request.password());
         if (findAdminByEmail(email) != null) throw new ApiException(409, "Admin email exists");
         String salt = randomHex(16);
         AdminUserRecord user = new AdminUserRecord(
@@ -1049,9 +1224,12 @@ public class AccountService {
     /** Claws back points awarded for a booking the guest later canceled (never below a zero balance). */
     public synchronized void reversePointsForCanceledBooking(BookingInquiry booking) {
         if (booking.userId() == null || booking.pointsAwarded() == null || booking.pointsAwarded() <= 0) return;
+        String reason = "Canceled booking " + booking.id();
+        // Points are awarded once per booking, so a reopened booking must not be charged twice.
+        if (ledgerFor(booking.userId()).stream().anyMatch(item -> item.delta() < 0 && reason.equals(item.reason()))) return;
         int deduct = Math.min(booking.pointsAwarded(), Math.max(0, balance(booking.userId())));
         if (deduct <= 0) return;
-        addLedger(booking.userId(), -deduct, "Canceled booking " + booking.id(), null);
+        addLedger(booking.userId(), -deduct, reason, null);
     }
 
     public GuestPreferences preferences(String userId) {
@@ -1157,7 +1335,8 @@ public class AccountService {
 
     private String createGuestSession(String userId) {
         String token = randomHex(32);
-        Instant expires = Instant.now().plus(GUEST_SESSION_DAYS, ChronoUnit.DAYS);
+        long days = (long) AdminStore.num(adminStore.settings(), "guestSessionDays", GUEST_SESSION_DAYS);
+        Instant expires = Instant.now().plus(Math.max(1, Math.min(90, days)), ChronoUnit.DAYS);
         sessions.put(token, new SessionEntry(userId, expires));
         if (databaseStore.isReady()) databaseStore.saveSession(token, userId, expires.toString());
         return token;
@@ -1165,7 +1344,8 @@ public class AccountService {
 
     private String createAdminSession(String adminId) {
         String token = randomHex(32);
-        Instant expires = Instant.now().plus(ADMIN_SESSION_DAYS, ChronoUnit.DAYS);
+        long hours = (long) AdminStore.num(adminStore.settings(), "adminSessionHours", ADMIN_SESSION_DAYS * 24);
+        Instant expires = Instant.now().plus(Math.max(1, Math.min(720, hours)), ChronoUnit.HOURS);
         adminSessions.put(token, new SessionEntry(adminId, expires));
         if (databaseStore.isReady()) databaseStore.saveAdminSession(token, adminId, expires.toString());
         return token;

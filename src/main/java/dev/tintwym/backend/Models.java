@@ -604,6 +604,20 @@ record BookingInquiry(
         );
     }
 
+    BookingInquiry withDetails(
+        String nextName, String nextEmail, String nextPhone, String nextInterest, String nextSelection,
+        String nextCheckIn, String nextCheckOut, Integer nextGuests, String nextMessage, Integer nextDiscount
+    ) {
+        return new BookingInquiry(
+            id, nextName, nextEmail, nextPhone, nextInterest, nextSelection, nextCheckIn, nextCheckOut, nextGuests, nextMessage,
+            createdAt, status, java.time.Instant.now().toString(), userId, pointsAwarded, redemptionId, nextDiscount,
+            hostItineraryNotes, guestShareToken, repliedAt, replyChannel,
+            confirmable, depositRequested, depositStatus, confirmationNumber,
+            stripeCheckoutSessionId, stripePaymentIntentId, depositAmountUsd,
+            refundStatus, refundAmountUsd, roomId, guideId, vehicleId
+        );
+    }
+
     BookingInquiry withAssignments(String nextRoomId, String nextGuideId, String nextVehicleId) {
         return new BookingInquiry(
             id, name, email, phone, interest, selection, checkIn, checkOut, guests, message,
@@ -842,7 +856,9 @@ record AdminAnalyticsResponse(
     int guestsNew,
     AdminAnalyticsInterestMix interestMix,
     List<AdminAnalyticsSelectionCount> topSelections,
-    List<AdminAnalyticsDailyPoint> dailyVolume
+    List<AdminAnalyticsDailyPoint> dailyVolume,
+    int reachedReplied,
+    int reachedConfirmed
 ) {}
 
 /** Executive dashboard snapshot for admin overview. */
@@ -1341,8 +1357,8 @@ record StayRoom(
     String updatedAt
 ) {
     static final List<String> ROOM_TYPES =
-        List.of("single", "double", "twin", "family", "dormitory", "other");
-    static final List<String> STATUSES = List.of("active", "inactive", "maintenance");
+        List.of("single", "double", "twin", "family", "dormitory", "suite", "deluxe", "other");
+    static final List<String> STATUSES = List.of("active", "inactive", "maintenance", "unavailable");
 }
 
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -1480,10 +1496,10 @@ record SupportTicket(
     String updatedAt
 ) {
     static final List<String> CATEGORIES =
-        List.of("booking", "payment", "account", "general");
-    static final List<String> PRIORITIES = List.of("low", "normal", "high");
+        List.of("booking", "payment", "account", "general", "homestay", "trip", "cancellation");
+    static final List<String> PRIORITIES = List.of("low", "normal", "high", "urgent");
     static final List<String> STATUSES =
-        List.of("open", "in_progress", "resolved", "closed");
+        List.of("open", "in_progress", "pending", "resolved", "closed");
 }
 
 @JsonIgnoreProperties(ignoreUnknown = true)

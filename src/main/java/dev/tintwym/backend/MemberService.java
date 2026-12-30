@@ -41,6 +41,9 @@ public class MemberService {
     private final List<InquiryMessage> messages = new CopyOnWriteArrayList<>();
     private final SecureRandom secureRandom = new SecureRandom();
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private AdminStore adminStore;
+
     public MemberService(
         AppService appService,
         AccountService accountService,
@@ -105,7 +108,12 @@ public class MemberService {
                     .filter(item -> "refund".equals(item.kind()) && item.isActive())
                     .mapToInt(PaymentCredit::amountUsd)
                     .sum();
-                int remaining = Math.max(0, paidUsd - alreadyRefunded);
+                // Refunds completed in the workspace ledger have already gone back to the guest.
+                // Recorded refunds are taken from ledger payments first.
+                double fromDeposit = AdminLedger.completed(AdminLedger.refunds(adminStore, booking.id()))
+                    - Math.max(0, AdminLedger.paid(adminStore, booking.id()));
+                int recorded = (int) Math.ceil(fromDeposit - 0.001);
+                int remaining = Math.max(0, paidUsd - alreadyRefunded - Math.max(0, recorded));
                 if (amount > remaining) {
                     throw new ApiException(400, "Refund exceeds the paid deposit ($" + remaining + " refundable)");
                 }
@@ -149,6 +157,7 @@ public class MemberService {
             opsNote
         );
         persistCredit(credit, "Could not record credit");
+        if ("refund".equals(kind) && credit.isActive()) consumeRefundRequests(booking.id(), amount);
         syncBookingRefund(booking.id());
         appService.recordAudit(
             actor,
@@ -157,8 +166,70 @@ public class MemberService {
             booking.id(),
             kind + " $" + amount + " " + status + (stripeRefundId == null ? "" : " " + stripeRefundId)
         );
-        addSystemMessage(booking.id(), creditSystemMessage(credit));
+        addMoneyMessage(booking.id(), creditSystemMessage(credit));
         return credit;
+    }
+
+    /** Settles open workspace refund requests with money refunded through credits. */
+    private void consumeRefundRequests(String bookingId, int amount) {
+        try {
+            double left = amount;
+            List<Map<String, Object>> open = AdminLedger.refunds(adminStore, bookingId).stream()
+                .filter(AdminLedger::open)
+                .sorted(Comparator.comparing((Map<String, Object> r) -> "approved".equals(AdminLedger.status(r)) ? 0 : 1)
+                    .thenComparing(r -> AdminStore.str(r, "createdAt")))
+                .toList();
+            for (Map<String, Object> request : open) {
+                if (left <= 0.001) break;
+                String id = AdminStore.str(request, "id");
+                double requested = AdminStore.num(request, "amount", 0);
+                if (requested <= left + 0.001) {
+                    adminStore.patch("refunds", id, Map.of("status", "rejected", "adminNote", "Settled through Credits"));
+                    left -= requested;
+                } else {
+                    adminStore.patch("refunds", id, Map.of(
+                        "amount", Math.round((requested - left) * 100) / 100.0,
+                        "adminNote", "Partly settled through Credits"));
+                    left = 0;
+                }
+            }
+        } catch (RuntimeException exception) {
+            // The credit (and any Stripe refund) already happened, so this must not fail the request.
+            System.err.println("[refunds] could not settle requests for " + bookingId + ": " + exception.getMessage());
+        }
+    }
+
+    /** Online cancellation. A paid deposit queues a refund request for finance. */
+    public synchronized GuestBookingView cancelBookingForUser(String userId, String bookingId) {
+        GuestBookingView view = appService.cancelBookingForUser(userId, bookingId);
+        BookingInquiry booking = view.inquiry();
+        if ("paid".equals(booking.depositStatusOrNone()) && "pending".equals(booking.refundStatusOrNone()) && adminStore != null) {
+            try {
+                int paidUsd = booking.depositAmountUsd() != null
+                    ? booking.depositAmountUsd()
+                    : stripeDepositService.defaultDepositUsd();
+                int credited = creditsForBooking(booking.id()).stream()
+                    .filter(item -> "refund".equals(item.kind()) && item.isActive())
+                    .mapToInt(PaymentCredit::amountUsd)
+                    .sum();
+                double left = paidUsd - credited - AdminLedger.active(AdminLedger.refunds(adminStore, booking.id()));
+                if (left > 0.001) {
+                    boolean card = trimToNull(booking.stripePaymentIntentId()) != null
+                        || trimToNull(booking.stripeCheckoutSessionId()) != null;
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("bookingId", booking.id());
+                    row.put("amount", Math.round(left * 100) / 100.0);
+                    row.put("reason", "Cancelled online by the customer");
+                    row.put("method", card ? "card" : "other");
+                    row.put("status", "pending");
+                    row.put("createdBy", "customer");
+                    adminStore.put("refunds", adminStore.newId("refu"), row);
+                }
+            } catch (RuntimeException exception) {
+                System.err.println("[refunds] could not queue refund for " + booking.id() + ": " + exception.getMessage());
+            }
+        }
+        return view;
     }
 
     /** pending → issued | void; issued → applied | void. */
@@ -178,17 +249,23 @@ public class MemberService {
         return updated;
     }
 
-    private void syncBookingRefund(String bookingId) {
+    synchronized void syncBookingRefund(String bookingId) {
         BookingInquiry booking = appService.bookingById(bookingId);
         List<PaymentCredit> active = creditsForBooking(bookingId).stream().filter(PaymentCredit::isActive).toList();
-        int settledTotal = active.stream().filter(PaymentCredit::isSettled).mapToInt(PaymentCredit::amountUsd).sum();
+        List<Map<String, Object>> recorded = AdminLedger.refunds(adminStore, bookingId);
+        double recordedTotal = AdminLedger.completed(recorded);
+        int settledTotal = active.stream().filter(PaymentCredit::isSettled).mapToInt(PaymentCredit::amountUsd).sum()
+            + (int) Math.round(recordedTotal);
         String refundStatus;
-        if (active.stream().anyMatch(item -> "refund".equals(item.kind()) && "pending".equals(item.status()))) {
+        if (active.stream().anyMatch(item -> "refund".equals(item.kind()) && "pending".equals(item.status()))
+            || recorded.stream().anyMatch(AdminLedger::open)) {
             refundStatus = "pending";
-        } else if (active.stream().anyMatch(item -> "refund".equals(item.kind()) && item.isSettled())) {
+        } else if (recordedTotal > 0 || active.stream().anyMatch(item -> "refund".equals(item.kind()) && item.isSettled())) {
             refundStatus = "refunded";
         } else if (active.stream().anyMatch(PaymentCredit::isSettled)) {
             refundStatus = "credited";
+        } else if (recorded.stream().anyMatch(r -> "rejected".equals(AdminLedger.status(r)))) {
+            refundStatus = "none";
         } else if ("canceled".equals(booking.statusOrNew()) && "paid".equals(booking.depositStatusOrNone())) {
             refundStatus = "pending";
         } else {
@@ -398,7 +475,34 @@ public class MemberService {
         return message;
     }
 
-    private void addSystemMessage(String bookingId, String body) {
+    /** Refund and credit notices. Guests cannot open threads on canceled bookings, so those also reach the inbox. */
+    void addMoneyMessage(String bookingId, String body) {
+        addSystemMessage(bookingId, body);
+        if (adminStore == null) return;
+        try {
+            BookingInquiry booking = appService.bookingById(bookingId);
+            if (!"canceled".equals(booking.statusOrNew())) return;
+            if (!AdminStore.bool(adminStore.settings(), "notifyWebsite", true)) return;
+            String userId = bookingOwnerId(booking);
+            if (userId == null) return;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("kind", "refund");
+            row.put("subject", "Refund and credit update");
+            row.put("body", body);
+            row.put("email", booking.email() == null ? "" : booking.email());
+            row.put("customerId", userId);
+            row.put("bookingId", booking.id());
+            row.put("ticketId", "");
+            row.put("delivery", "website");
+            row.put("inbox", true);
+            row.put("sentBy", "system");
+            adminStore.put("messages", adminStore.newId("msg"), row);
+        } catch (RuntimeException exception) {
+            System.err.println("[messages] inbox message failed for " + bookingId + ": " + exception.getMessage());
+        }
+    }
+
+    void addSystemMessage(String bookingId, String body) {
         try {
             saveMessage(bookingId, "system", body, null);
         } catch (ApiException exception) {

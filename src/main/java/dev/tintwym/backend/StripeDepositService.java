@@ -30,6 +30,17 @@ public class StripeDepositService {
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private AdminStore adminStore;
+
+    private Map<String, Object> settings() {
+        return adminStore == null ? Map.of() : adminStore.settings();
+    }
+
+    boolean cardCheckoutEnabled() {
+        return stripeEnabled() && AdminStore.bool(settings(), "cardPaymentsEnabled", true);
+    }
+
     public StripeDepositService(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
     }
@@ -134,6 +145,8 @@ public class StripeDepositService {
     }
 
     public int defaultDepositUsd() {
+        int configured = (int) AdminStore.num(settings(), "depositAmount", 0);
+        if (configured > 0) return configured;
         try {
             return Math.max(1, Integer.parseInt(Env.get("DEPOSIT_AMOUNT_USD", "50").trim()));
         } catch (NumberFormatException e) {
@@ -141,7 +154,15 @@ public class StripeDepositService {
         }
     }
 
+    /** MMQR and bank transfer stay off unless MANUAL_PAYMENTS_ENABLED=true, so Stripe is the only method. */
+    static boolean manualPaymentsEnabled() {
+        return "true".equalsIgnoreCase(Env.get("MANUAL_PAYMENTS_ENABLED", "false").trim());
+    }
+
     public LocalizedString manualDepositInstructions() {
+        if (!manualPaymentsEnabled()) return new LocalizedString("", "", null);
+        String custom = AdminStore.str(settings(), "bankInstructions");
+        if (!custom.isEmpty()) return new LocalizedString(custom, custom, custom);
         return new LocalizedString(
             Env.get("DEPOSIT_INSTRUCTIONS_EN", "").trim(),
             Env.get("DEPOSIT_INSTRUCTIONS_MY", "").trim(),
@@ -151,8 +172,8 @@ public class StripeDepositService {
 
     public DepositPublicConfig publicConfig() {
         return new DepositPublicConfig(
-            stripeEnabled(),
-            stripeEnabled() ? publishableKey() : "",
+            cardCheckoutEnabled(),
+            cardCheckoutEnabled() ? publishableKey() : "",
             defaultDepositUsd(),
             manualDepositInstructions()
         );

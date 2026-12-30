@@ -21,8 +21,56 @@ public class GeminiFaqAssistant {
         "/plan", "/booking", "/travel-tips", "/terms", "/privacy", "/homestays", "/tours", "/packages"
     );
 
+    private static final Set<String> COMMON_WORDS = Set.of(
+        "what", "when", "where", "which", "while", "with", "without", "about", "does", "have", "there", "their",
+        "this", "that", "these", "those", "your", "yours", "from", "will", "would", "could", "should", "please",
+        "tell", "know", "need", "want", "info", "information", "help", "much", "many", "some", "they", "them",
+        "into", "also", "just", "like", "been", "were", "here", "offer", "provide", "available", "allowed", "possible"
+    );
+
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private AdminStore adminStore;
+
+    private List<Map<String, Object>> managedFaqs() {
+        if (adminStore == null) return List.of();
+        return adminStore.safeList("faqs").stream()
+            .filter(f -> "published".equals(AdminStore.str(f, "status", "published")))
+            .filter(f -> !AdminStore.str(f, "answer").isEmpty())
+            .limit(50)
+            .toList();
+    }
+
+    private FaqResponse matchManaged(String question) {
+        String q = question.toLowerCase(Locale.ROOT);
+        FaqResponse best = null;
+        Set<String> meaningful = new java.util.HashSet<>();
+        for (String word : q.split("[^\\p{L}\\p{M}]+")) {
+            if (word.length() > 3 && !COMMON_WORDS.contains(word)) meaningful.add(word);
+        }
+        String single = meaningful.size() == 1 ? meaningful.iterator().next() : null;
+        FaqResponse singleMatch = null;
+        int bestScore = 1;
+        for (Map<String, Object> faq : managedFaqs()) {
+            int score = 0;
+            for (String keyword : AdminStore.strings(faq, "keywords")) {
+                if (!keyword.isBlank() && q.contains(keyword.toLowerCase(Locale.ROOT))) score += 3;
+            }
+            for (String word : AdminStore.str(faq, "question").toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{M}]+")) {
+                if (word.length() > 3 && q.contains(word)) score += 1;
+                if (singleMatch == null && word.equals(single)) {
+                    singleMatch = new FaqResponse(AdminStore.str(faq, "answer"), null);
+                }
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = new FaqResponse(AdminStore.str(faq, "answer"), null);
+            }
+        }
+        return best != null ? best : singleMatch;
+    }
 
     public GeminiFaqAssistant(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
@@ -43,7 +91,8 @@ public class GeminiFaqAssistant {
                 System.err.println("[gemini] faq failed, using fallback: " + exception.getMessage());
             }
         }
-        return fallback(locale, question);
+        FaqResponse managed = matchManaged(question);
+        return managed != null ? managed : fallback(locale, question);
     }
 
     private FaqResponse askGemini(String apiKey, String locale, String question, List<FaqTurn> history)
@@ -61,8 +110,7 @@ public class GeminiFaqAssistant {
             - An Việt is a planning and coordination service, not a visa agency and not an instant checkout.
             - Sending an inquiry is free. We usually reply within one business day. Guests are not obliged to book.
             - A trip is confirmed only after dates, availability, and next steps are agreed by email or message.
-            - A deposit is requested later on the guest quote link. Card checkout appears when enabled. Otherwise the quote shows bank transfer instructions.
-            - Myanmar guests can pay a requested deposit with MMQR (KBZPay, Wave, AYA Pay, or another supported app) on the quote page. We confirm the transfer ourselves. A screenshot alone does not mark a deposit as paid.
+            - A deposit is requested later on the guest quote link. Guests pay it by card through secure Stripe checkout. Stripe card payment is the only payment method we accept.
             - Prices are shown in USD, with optional VND or MMK display. Those display rates are estimates.
             - Before a host confirms, dates can be changed or cancelled by email or WhatsApp at no charge. After confirmation, the host policy and our terms apply.
             - Many Myanmar passport holders use Vietnam's e-visa. Rules change; guests should confirm on the official e-visa site or with the embassy. We can share a plain checklist.
@@ -71,6 +119,12 @@ public class GeminiFaqAssistant {
             - Plan with AI at /plan builds a sample itinerary. This chat only answers questions.
             - Contact: the email and WhatsApp in the site footer.
             """;
+
+        StringBuilder extra = new StringBuilder(instruction);
+        for (Map<String, Object> faq : managedFaqs()) {
+            extra.append("- Q: ").append(AdminStore.str(faq, "question")).append(" A: ").append(AdminStore.str(faq, "answer")).append('\n');
+        }
+        instruction = extra.toString();
 
         List<Map<String, Object>> contents = new ArrayList<>();
         if (history != null) {
@@ -139,9 +193,9 @@ public class GeminiFaqAssistant {
         }
         if (containsAny(q, "mmqr", "kbz", "wave", "aya", "deposit", "အပ်ငွေ", "đặt cọc", "pay", "payment", "ငွေ")) {
             return new FaqResponse(text(locale,
-                "Sending an inquiry is free. When we request a deposit, your quote link shows card checkout if it is enabled, or bank transfer instructions. From Myanmar you can pay that deposit with MMQR. We confirm the transfer ourselves.",
-                "မေးမြန်းစာ ပို့တာ အခမဲ့ပါ။ အပ်ငွေ တောင်းရင် စာရင်းလင့်မှာ ကတ် (ဖွင့်ထားရင်) သို့မဟုတ် ဘဏ်လွှဲ ညွှန်ကြားချက် ပေါ်ပါတယ်။ မြန်မာကနေဆိုရင် MMQR နဲ့ ပေးနိုင်ပါတယ်။ ငွေဝင်တာကို ကျွန်တော်တို့ ကိုယ်တိုင် အတည်ပြုပါတယ်။",
-                "Gửi yêu cầu là miễn phí. Khi chúng tôi yêu cầu đặt cọc, đường dẫn báo giá hiện thanh toán thẻ nếu đã bật, hoặc hướng dẫn chuyển khoản. Từ Myanmar bạn có thể trả bằng MMQR. Chúng tôi tự xác nhận khoản chuyển."
+                "Sending an inquiry is free. When we request a deposit, you can pay it by card through secure Stripe checkout on your quote link.",
+                "မေးမြန်းစာ ပို့တာ အခမဲ့ပါ။ အပ်ငွေ တောင်းရင် စာရင်းလင့်ကနေ Stripe မှတစ်ဆင့် ကတ်နဲ့ လုံခြုံစွာ ပေးနိုင်ပါတယ်။",
+                "Gửi yêu cầu là miễn phí. Khi chúng tôi yêu cầu đặt cọc, bạn có thể thanh toán bằng thẻ an toàn qua Stripe trên đường dẫn báo giá."
             ), "/booking");
         }
         if (containsAny(q, "cancel", "refund", "ပယ်", "hủy", "hoàn")) {
@@ -166,9 +220,9 @@ public class GeminiFaqAssistant {
             ), "/booking");
         }
         return new FaqResponse(text(locale,
-            "I can help with inquiries, deposits, MMQR, visas, and cancellation. If you need a person, send an inquiry or message us on WhatsApp.",
-            "မေးမြန်းမှု၊ အပ်ငွေ၊ MMQR၊ ဗီဇာနဲ့ ပယ်ဖျက်ခြင်းကို ကူညီနိုင်ပါတယ်။ လူနဲ့ ပြောချင်ရင် မေးမြန်းစာ ပို့ပါ သို့မဟုတ် WhatsApp ကနေ ဆက်သွယ်ပါ။",
-            "Tôi có thể giúp về yêu cầu, đặt cọc, MMQR, visa và hủy. Nếu cần người hỗ trợ, hãy gửi yêu cầu hoặc nhắn WhatsApp."
+            "I can help with inquiries, deposits, visas, and cancellation. If you need a person, send an inquiry or message us on WhatsApp.",
+            "မေးမြန်းမှု၊ အပ်ငွေ၊ ဗီဇာနဲ့ ပယ်ဖျက်ခြင်းကို ကူညီနိုင်ပါတယ်။ လူနဲ့ ပြောချင်ရင် မေးမြန်းစာ ပို့ပါ သို့မဟုတ် WhatsApp ကနေ ဆက်သွယ်ပါ။",
+            "Tôi có thể giúp về yêu cầu, đặt cọc, visa và hủy. Nếu cần người hỗ trợ, hãy gửi yêu cầu hoặc nhắn WhatsApp."
         ), "/booking");
     }
 
